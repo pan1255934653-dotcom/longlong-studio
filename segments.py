@@ -139,8 +139,9 @@ def compose(sources, rows=None):
         for ref in source.get('referenceBindings', []):
             if ref not in result['referenceBindings']: result['referenceBindings'].append(deepcopy(ref))
     result['referenceIds'] = list(dict.fromkeys([r['assetId'] for r in result['referenceBindings'] if r.get('assetId')] + [a for s in sources for a in s.get('referenceIds', [])]))
-    excluded=set.intersection(*(set(k for k,v in s.get('referenceBindingDecisions',{}).items() if v=='exclude') for s in sources))
-    if excluded:result['referenceBindingDecisions']={k:'exclude' for k in excluded if k not in result['referenceIds']}
+    included={k for s in sources for k,v in s.get('referenceBindingDecisions',{}).items() if v=='include'}
+    excluded={k for s in sources for k,v in s.get('referenceBindingDecisions',{}).items() if v=='exclude'} - included - set(result['referenceIds'])
+    if included or excluded:result['referenceBindingDecisions']={**{k:'exclude' for k in excluded},**{k:'include' for k in included}}
     result['stale'] = True
     result['staleReason'] = '生成段已重新编排，请核对段内时间与描述；来源素材保留在原方案。'
     return result
