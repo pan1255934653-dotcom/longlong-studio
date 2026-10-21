@@ -77,6 +77,11 @@ def description(shot, style=''):
     return '\n'.join(text)
 
 
+def first_frame_description(project, shot):
+    row = views(shot)[0]
+    return f'{project.get("style", "")}，{project.get("ratio", "16:9")}。{row.get("framing", "")}\n{row.get("opening", "")}'
+
+
 def speech_seconds(row):
     if row.get('speechDuration') is not None:
         return number(row['speechDuration'], '实测发声时长'), 'measured'
