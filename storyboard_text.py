@@ -53,7 +53,7 @@ def parse_review_text(text, parts):
         raise ValueError('请至少保留一个分镜。')
     base = [(pi, s) for pi, part in enumerate(parts) for s in part['shots']]
     result = []
-    numbers, ambiguous = {}, set()
+    numbers, identifiers, ambiguous = {}, {}, set()
     used, previous_part, ordinal = set(), 0, 0
     # Indented dashes inside a field are content, never a separator.
     blocks = re.split(r'(?m)^-+[ \t]*\r?$', text.replace('\r\n', '\n').replace('\r', '\n'))
@@ -97,6 +97,10 @@ def parse_review_text(text, parts):
                 row['internalShots'] = views
                 row.update(segments.aggregate(views))
             rows.append(row)
+        offset, targets = 0, []
+        for row in rows:
+            targets.append((row['id'], offset))
+            offset += row['duration']
         merged = rows[0]
         if len(rows) > 1:
             if any(r.get('shotType') == 'insert' for r in rows):
@@ -115,11 +119,13 @@ def parse_review_text(text, parts):
                 merged['keyActions'] = [action for row in rows for action in row.get('keyActions', [])]
             if any('cutReason' in row for row in rows):
                 merged['cutReason'] = '\n'.join(row['cutReason'] for row in rows if row.get('cutReason'))
-        for number, _, _ in sections:
+        for (number, _, _), (identifier, offset) in zip(sections, targets):
+            target = (merged['id'], offset)
+            identifiers[identifier] = target
             if number is not None:
-                if number in numbers and numbers[number] != merged['id']:
+                if number in numbers and numbers[number] != target:
                     ambiguous.add(number)
-                numbers[number] = merged['id']
+                numbers[number] = target
         # Keep the user's textual order, including moves across source sections.
         # Contiguous runs retain their original section context without grouping
         # distant shots back into the source order at confirmation time.
@@ -130,9 +136,14 @@ def parse_review_text(text, parts):
     for part in result:
         for shot in part['shots']:
             target = shot.get('insertFor', '').strip()
+            resolved = identifiers.get(target)
             if target.isdecimal():
                 number = int(target)
                 if number not in numbers or number in ambiguous:
                     raise ValueError('对应主镜的镜号不存在或重复，请为主镜保留唯一的“镜头 N：”标题。')
-                shot['insertFor'] = numbers[number]
+                resolved = numbers[number]
+            if resolved:
+                shot['insertFor'], offset = resolved
+                if 'insertAt' in shot:
+                    shot['insertAt'] += offset
     return result
