@@ -50,7 +50,7 @@ def parse_review_text(text, parts):
     if not isinstance(text, str) or not text.strip():
         raise ValueError('请至少保留一个分镜。')
     base = [(pi, s) for pi, part in enumerate(parts) for s in part['shots']]
-    result = [{**deepcopy(part), 'shots': []} for part in parts]
+    result = []
     used, previous_part, ordinal = set(), 0, 0
     # Indented dashes inside a field are content, never a separator.
     blocks = re.split(r'(?m)^-+[ \t]*\r?$', text.replace('\r\n', '\n').replace('\r', '\n'))
@@ -112,6 +112,11 @@ def parse_review_text(text, parts):
                 ids.add(view['id'])
             merged['internalShots'] = views
             merged.update(segments.aggregate(views))
-        result[destination]['shots'].append(merged)
+        # Keep the user's textual order, including moves across source sections.
+        # Contiguous runs retain their original section context without grouping
+        # distant shots back into the source order at confirmation time.
+        if not result or destination != previous_part:
+            result.append({**deepcopy(parts[destination]), 'shots': []})
+        result[-1]['shots'].append(merged)
         previous_part = destination
-    return [part for part in result if part['shots']]
+    return result
