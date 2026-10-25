@@ -7,7 +7,7 @@ import segments
 
 
 # Only a line containing dashes is a boundary; blank lines belong to the shot.
-HEADING = re.compile(r'(?m)^镜头[ \t]*(\d+)[ \t]*[：:][ \t]*([^\n]*)')
+HEADING = re.compile(r'(?m)^镜头[ \t]*(\d+)[ \t]*[：:][ \t]*([^\n]*(?:\n  [^\n]*)*)')
 VIEW = re.compile(r'^画面\s*(\d+)\s*$')
 EDITABLE = {'title', 'duration', 'generationDuration', 'scene', 'timeLayer', 'action',
             'dialogue', 'framing', 'opening', 'ending', 'sound', 'transition',
@@ -60,7 +60,7 @@ def parse_review_text(text, parts):
         if headings and block[:headings[0].start()].strip():
             sections.append((None, None, block[:headings[0].start()]))
         for i, match in enumerate(headings):
-            sections.append((int(match[1]), match[2], block[match.end():headings[i+1].start() if i+1 < len(headings) else len(block)]))
+            sections.append((int(match[1]), match[2].replace('\n  ', '\n'), block[match.end():headings[i+1].start() if i+1 < len(headings) else len(block)]))
         if not headings:
             sections.append((None, None, block))
         rows, destination = [], previous_part
