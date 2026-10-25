@@ -14,7 +14,7 @@ EDITABLE = {'title', 'duration', 'generationDuration', 'scene', 'timeLayer', 'ac
             'keyActions', 'cutReason', 'function', 'source', 'shotType', 'insertFor', 'insertAt'}
 
 
-def read_row(lines, base, title=None):
+def read_row(lines, base, title=None, has_views=False):
     from imports import header_field, storyboard_shot
     row = {k: deepcopy(v) for k, v in base.items() if k not in EDITABLE | {'internalShots'}}
     values, current, prose = {}, None, []
@@ -36,6 +36,8 @@ def read_row(lines, base, title=None):
     fields = {k: '\n'.join(v).rstrip() for k, v in values.items()}
     if prose:
         fields['action'] = '\n'.join(prose).strip() + ('\n' + fields['action'] if fields.get('action') else '')
+    if has_views and fields.keys() & {'duration', 'action', 'dialogue', 'source', 'opening', 'ending', 'framing', 'sound'}:
+        raise ValueError('含段内画面时，请把画面、台词、时长等内容写在“画面 1”等编号下，再重新核对。')
     if title is not None:
         fields.setdefault('title', title)
     if 'keyActions' in fields:
@@ -51,6 +53,7 @@ def parse_review_text(text, parts):
         raise ValueError('请至少保留一个分镜。')
     base = [(pi, s) for pi, part in enumerate(parts) for s in part['shots']]
     result = []
+    numbers, ambiguous = {}, set()
     used, previous_part, ordinal = set(), 0, 0
     # Indented dashes inside a field are content, never a separator.
     blocks = re.split(r'(?m)^-+[ \t]*\r?$', text.replace('\r\n', '\n').replace('\r', '\n'))
@@ -77,7 +80,7 @@ def parse_review_text(text, parts):
                 else:
                     (current if current is not None else top).append(line)
             ordinal += 1
-            row = read_row(top, original, title if title is not None else f'镜头 {ordinal}')
+            row = read_row(top, original, title if title is not None else f'镜头 {ordinal}', has_views=bool(groups))
             if row['id'] in used:
                 row['id'] = uuid4().hex
             used.add(row['id'])
@@ -93,10 +96,6 @@ def parse_review_text(text, parts):
                     views.append(view)
                 row['internalShots'] = views
                 row.update(segments.aggregate(views))
-            if row.get('insertFor'):
-                target = row['insertFor'].strip()
-                if target.isdecimal() and 0 < int(target) <= len(base):
-                    row['insertFor'] = base[int(target)-1][1]['id']
             rows.append(row)
         merged = rows[0]
         if len(rows) > 1:
@@ -112,6 +111,15 @@ def parse_review_text(text, parts):
                 ids.add(view['id'])
             merged['internalShots'] = views
             merged.update(segments.aggregate(views))
+            if any('keyActions' in row for row in rows):
+                merged['keyActions'] = [action for row in rows for action in row.get('keyActions', [])]
+            if any('cutReason' in row for row in rows):
+                merged['cutReason'] = '\n'.join(row['cutReason'] for row in rows if row.get('cutReason'))
+        for number, _, _ in sections:
+            if number is not None:
+                if number in numbers and numbers[number] != merged['id']:
+                    ambiguous.add(number)
+                numbers[number] = merged['id']
         # Keep the user's textual order, including moves across source sections.
         # Contiguous runs retain their original section context without grouping
         # distant shots back into the source order at confirmation time.
@@ -119,4 +127,12 @@ def parse_review_text(text, parts):
             result.append({**deepcopy(parts[destination]), 'shots': []})
         result[-1]['shots'].append(merged)
         previous_part = destination
+    for part in result:
+        for shot in part['shots']:
+            target = shot.get('insertFor', '').strip()
+            if target.isdecimal():
+                number = int(target)
+                if number not in numbers or number in ambiguous:
+                    raise ValueError('对应主镜的镜号不存在或重复，请为主镜保留唯一的“镜头 N：”标题。')
+                shot['insertFor'] = numbers[number]
     return result
