@@ -1,0 +1,117 @@
+"""Plain-text editing of generated drafts, retaining source metadata locally."""
+from copy import deepcopy
+import re
+from uuid import uuid4
+
+import segments
+
+
+# Only a line containing dashes is a boundary; blank lines belong to the shot.
+HEADING = re.compile(r'(?m)^镜头[ \t]*(\d+)[ \t]*[：:][ \t]*([^\n]*)')
+VIEW = re.compile(r'^画面\s*(\d+)\s*$')
+EDITABLE = {'title', 'duration', 'generationDuration', 'scene', 'timeLayer', 'action',
+            'dialogue', 'framing', 'opening', 'ending', 'sound', 'transition',
+            'keyActions', 'cutReason', 'function', 'source', 'shotType', 'insertFor', 'insertAt'}
+
+
+def read_row(lines, base, title=None):
+    from imports import header_field, storyboard_shot
+    row = {k: deepcopy(v) for k, v in base.items() if k not in EDITABLE | {'internalShots'}}
+    values, current, prose = {}, None, []
+    for line in lines:
+        if line.startswith('  '):
+            # Serialized continuations are indented so dialogue containing field
+            # labels, shot headings or a dash cannot become editing syntax.
+            (values[current] if current else prose).append(line[2:])
+            continue
+        label = re.match(r'^([^:：]{1,24})[:：]\s?(.*)$', line)
+        field = header_field(label[1]) if label else None
+        if field in EDITABLE:
+            current = field
+            values.setdefault(field, []).append(label[2])
+        elif line.strip():
+            (values[current] if current else prose).append(line)
+        elif current:
+            values[current].append('')
+    fields = {k: '\n'.join(v).rstrip() for k, v in values.items()}
+    if prose:
+        fields['action'] = '\n'.join(prose).strip() + ('\n' + fields['action'] if fields.get('action') else '')
+    if title is not None:
+        fields.setdefault('title', title)
+    if 'keyActions' in fields:
+        fields['keyActions'] = [s for s in fields['keyActions'].splitlines() if s.strip()]
+    row.update(storyboard_shot(fields, 0))
+    row.setdefault('id', uuid4().hex)
+    return row
+
+
+def parse_review_text(text, parts):
+    """Parse the exact saved text for both preview and atomic confirmation."""
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError('请至少保留一个分镜。')
+    base = [(pi, s) for pi, part in enumerate(parts) for s in part['shots']]
+    result = [{**deepcopy(part), 'shots': []} for part in parts]
+    used, previous_part, ordinal = set(), 0, 0
+    # Indented dashes inside a field are content, never a separator.
+    blocks = re.split(r'(?m)^-+[ \t]*\r?$', text.replace('\r\n', '\n').replace('\r', '\n'))
+    for block in filter(str.strip, blocks):
+        headings = list(HEADING.finditer(block))
+        sections = []
+        if headings and block[:headings[0].start()].strip():
+            sections.append((None, None, block[:headings[0].start()]))
+        for i, match in enumerate(headings):
+            sections.append((int(match[1]), match[2], block[match.end():headings[i+1].start() if i+1 < len(headings) else len(block)]))
+        if not headings:
+            sections.append((None, None, block))
+        rows, destination = [], previous_part
+        for number, title, body in sections:
+            pi, original = base[number-1] if number and 0 < number <= len(base) else (previous_part, {})
+            if not rows:
+                destination = pi
+            top, groups, current = [], [], None
+            for line in body.splitlines():
+                match = VIEW.fullmatch(line)
+                if match:
+                    current = []
+                    groups.append((int(match[1]), current))
+                else:
+                    (current if current is not None else top).append(line)
+            ordinal += 1
+            row = read_row(top, original, title if title is not None else f'镜头 {ordinal}')
+            if row['id'] in used:
+                row['id'] = uuid4().hex
+            used.add(row['id'])
+            if groups:
+                originals = original.get('internalShots', [])
+                views, view_ids = [], set()
+                for index, lines in groups:
+                    old = originals[index-1] if 0 < index <= len(originals) else {}
+                    view = read_row(lines, old)
+                    if view['id'] in view_ids:
+                        view['id'] = uuid4().hex
+                    view_ids.add(view['id'])
+                    views.append(view)
+                row['internalShots'] = views
+                row.update(segments.aggregate(views))
+            if row.get('insertFor'):
+                target = row['insertFor'].strip()
+                if target.isdecimal() and 0 < int(target) <= len(base):
+                    row['insertFor'] = base[int(target)-1][1]['id']
+            rows.append(row)
+        merged = rows[0]
+        if len(rows) > 1:
+            if any(r.get('shotType') == 'insert' for r in rows):
+                raise ValueError('插入特写请保留单独的分隔线，再核对对应主镜。')
+            views = []
+            for row in rows:
+                views.extend(segments.views(row))
+            ids = set()
+            for view in views:
+                if view['id'] in ids:
+                    view['id'] = uuid4().hex
+                ids.add(view['id'])
+            merged['internalShots'] = views
+            merged.update(segments.aggregate(views))
+        result[destination]['shots'].append(merged)
+        previous_part = destination
+    return [part for part in result if part['shots']]
