@@ -70,7 +70,13 @@ def description(shot, style=''):
     """Compile user-authored camera data as ordinary request content."""
     if shot.get('storyboardText'):
         import storyboard_prose
-        return storyboard_prose.format_shot(shot)
+        text = [style, storyboard_prose.format_shot(shot)] if style else [storyboard_prose.format_shot(shot)]
+        for row in timeline(shot):
+            notes = [f'{label}：{row[key]}' for key, label in
+                     (('timeLayer', '时间层'), ('transition', '转场'), ('opening', '起态'), ('ending', '末态')) if row.get(key)]
+            if notes:
+                text.append(f'[{row["start"]:g}–{row["end"]:g}秒] ' + '；'.join(notes))
+        return '\n'.join(text)
     text = [style, f'生成段：{shot["title"]}；计划时长 {shot["duration"]:g} 秒']
     for row in timeline(shot):
         text.append(f'[{row["start"]:g}–{row["end"]:g}秒] {row.get("framing", "")}')

@@ -33,6 +33,40 @@ def field_block(text, label):
     return match[1].strip() if match else ''
 
 
+def voice_content(prose):
+    dialogue, directions = [], []
+    for voice in VOICE.finditer(prose):
+        parts = re.split(r'[｜|]', voice[1], maxsplit=1)
+        spoken = re.search(r'(?:^|[｜|]\s*)对白[：:]\s*([\s\S]*)', voice[1])
+        anonymous = voice[1].lstrip().startswith('对白')
+        directions.append('' if anonymous else re.split(r'[｜|]\s*对白[：:]',voice[1],maxsplit=1)[0].strip())
+        words = spoken[1].strip() if spoken else ''
+        dialogue.append(('' if anonymous else parts[0].strip() + '：') + words if words not in {'', '无', '无对白'} else '')
+    return {'performance': '\n'.join(directions), 'dialogue': '\n'.join(dialogue)}
+
+
+def match_views(cameras, prose_blocks, old_views):
+    """Keep metadata only for uniquely recognizable surviving camera content."""
+    incoming = [{'action': c[3].strip(), 'framing': c[1].rstrip('，,· '), 'duration': float(c[2]),
+                 **voice_content(prose)} for c, prose in zip(cameras, prose_blocks)]
+    full_keys = ('action', 'framing', 'duration', 'dialogue', 'performance')
+    def signature(row, keys):
+        return tuple(row.get(k) or ('画面' if k == 'framing' else '') for k in keys)
+    if [signature(r, full_keys) for r in incoming] == [signature(r, full_keys) for r in old_views]:
+        return dict(enumerate(old_views))
+    matches, used = {}, set()
+    for keys in [full_keys, ('action', 'framing', 'duration'), ('action', 'framing'), ('action',)]:
+        for i, row in enumerate(incoming):
+            if i in matches or not row['action']:
+                continue
+            candidates = [j for j, old in enumerate(old_views) if j not in used and signature(old, keys) == signature(row, keys)]
+            peers = [j for j, other in enumerate(incoming) if j not in matches and signature(other, keys) == signature(row, keys)]
+            if len(candidates) == len(peers) == 1:
+                matches[i] = old_views[candidates[0]]
+                used.add(candidates[0])
+    return matches
+
+
 def parse(text, bases=()):
     """Extract timed camera plans; exact group/voice/acting prose stays attached."""
     clean = text.strip().replace('\r\n', '\n').replace('\r', '\n')
@@ -73,25 +107,18 @@ def parse(text, bases=()):
             value = field_block(intro, name) or (field_block(intro, '道具') if name == '物品' else '')
             shot[key] = value
         views, old_views = [], base.get('internalShots') or ([base] if base else [])
+        prose_blocks = [raw[c.start():cameras[j+1].start() if j+1 < len(cameras) else len(raw)].strip() for j, c in enumerate(cameras)]
+        matched = match_views(cameras, prose_blocks, old_views)
         for j, camera in enumerate(cameras):
-            finish = cameras[j+1].start() if j+1 < len(cameras) else len(raw)
-            prose = raw[camera.start():finish].strip()
-            old = old_views[j] if j < len(old_views) else {}
+            prose = prose_blocks[j]
+            old = matched.get(j, {})
             view = {k: deepcopy(v) for k, v in old.items() if k not in {'internalShots', 'candidates', 'selectedId', 'storyboardText', 'storyboardContent'}}
             view.update(id=old.get('id') or uuid4().hex, duration=float(camera[2]),
                         title=old.get('title') or f'画面 {j+1}', framing=camera[1].rstrip('，,· '),
                         action=camera[3].strip(), dialogue='', performance='', emotion='')
             view['scene'] = shot['scene'] if shot['scene'] or shot['scene'] != base.get('scene', '') else old.get('scene', '')
             segments.number(view['duration'], '画面时长')
-            voices = list(VOICE.finditer(prose))
-            view['performance'] = '\n'.join(re.split(r'[｜|]\s*对白[：:]',m[1],maxsplit=1)[0].strip() for m in voices if not m[1].lstrip().startswith('对白'))
-            dialogue = []
-            for voice in voices:
-                parts = re.split(r'[｜|]', voice[1], maxsplit=1)
-                spoken = re.search(r'(?:^|[｜|]\s*)对白[：:]\s*([\s\S]*)', voice[1])
-                if spoken and spoken[1].strip() not in {'', '无', '无对白'}:
-                    dialogue.append(('' if voice[1].lstrip().startswith('对白') else parts[0].strip() + '：') + spoken[1].strip())
-            view['dialogue'] = '\n'.join(dialogue)
+            view.update(voice_content(prose))
             view['emotion'] = field_block(prose, '情绪')
             # Optional continuity notes are part of the readable paragraph.
             for name, key in [('起始', 'opening'), ('落点', 'ending'), ('音效', 'sound')]:
