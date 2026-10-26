@@ -1,0 +1,143 @@
+"""Readable screenplay documents, parsed locally without rewriting their prose."""
+from copy import deepcopy
+import re
+from uuid import uuid4
+
+import segments
+
+
+GROUP = re.compile(r'(?m)^【([^\n【】]+?)[｜|]\s*(\d+(?:\.\d+)?)\s*秒】[ \t]*$')
+CAMERA = re.compile(r'(?m)^【([^\n【】]*?)[，,·\s]*约?\s*(\d+(?:\.\d+)?)\s*秒[：:]([\s\S]*?)】[ \t]*(?=\n|$)')
+VOICE = re.compile(r'【配音指令[：:]([\s\S]*?)】[ \t]*(?=\n|$)')
+GROUP_FIELDS = {'场景': 'scene', '人物': 'cast', '物品': 'propsText',
+                '站位': 'staging', '风格': 'visualStyle'}
+CONTENT_FIELDS = ('title', 'duration', 'scene', 'cast', 'propsText', 'staging', 'visualStyle',
+                  'action', 'dialogue', 'framing', 'opening', 'ending', 'sound', 'performance', 'emotion')
+EXTRA_FIELDS = ('cast', 'propsText', 'staging', 'visualStyle', 'performance', 'emotion',
+                'storyboardText', 'storyboardContent')
+
+
+def content(shot):
+    value = {k: deepcopy(shot[k]) for k in CONTENT_FIELDS if k in shot}
+    if shot.get('internalShots'):
+        value['internalShots'] = [content(row) for row in shot['internalShots']]
+    return value
+
+
+def original_text(shot):
+    return shot.get('storyboardText') if shot.get('storyboardContent') == content(shot) else None
+
+
+def field_block(text, label):
+    match = re.search(r'(?m)^' + re.escape(label) + r'[：:][ \t]*([^\n]*(?:\n(?![^\n：:]{1,16}[：:]|【|\(no |@|---)[^\n]+)*)', text)
+    return match[1].strip() if match else ''
+
+
+def parse(text, bases=()):
+    """Extract timed camera plans; exact group/voice/acting prose stays attached."""
+    clean = text.strip().replace('\r\n', '\n').replace('\r', '\n')
+    clean = re.sub(r'^```(?:text|markdown)?\s*\n|\n```$', '', clean)
+    headings = list(GROUP.finditer(clean))
+    if not headings:
+        raise ValueError('分镜正文需要“【第1集-01｜15秒】”这样的分组标题。正文已保留。')
+    if clean[:headings[0].start()].strip():
+        raise ValueError('请将分镜正文放在分组标题之后；开头文字已保留。')
+    rows, used = [], set()
+    for i, heading in enumerate(headings):
+        end = headings[i+1].start() if i+1 < len(headings) else len(clean)
+        raw = re.sub(r'\n\s*(?:@|-+)\s*$', '', clean[heading.start():end]).strip()
+        label, duration = heading[1].strip(), float(heading[2])
+        ordinal = re.match(r'(?:分镜|第[^\s-]+集-)\s*(\d+)', label)
+        index = int(ordinal[1])-1 if ordinal else i
+        base = deepcopy(bases[index]) if 0 <= index < len(bases) else {}
+        shot = base
+        shot['id'] = shot.get('id') or uuid4().hex
+        if shot['id'] in used:
+            shot['id'] = uuid4().hex
+        used.add(shot['id'])
+        title = label.split(' · ', 1)[-1] if ' · ' in label else base.get('title') or label
+        shot['title'] = base.get('title') if title == re.sub(r'\s*\n\s*', ' ', base.get('title', '')) else title
+        cameras = list(CAMERA.finditer(raw))
+        if not cameras:
+            raise ValueError(f'「{label}」缺少带秒数的画面，例如“【50mm近景，约3秒：推门进入。】”。正文已保留。')
+        intro = raw[heading.end()-heading.start():cameras[0].start()]
+        for name, key in GROUP_FIELDS.items():
+            value = field_block(intro, name) or (field_block(intro, '道具') if name == '物品' else '')
+            shot[key] = value
+        views, old_views = [], base.get('internalShots') or ([base] if base else [])
+        for j, camera in enumerate(cameras):
+            finish = cameras[j+1].start() if j+1 < len(cameras) else len(raw)
+            prose = raw[camera.start():finish].strip()
+            old = old_views[j] if j < len(old_views) else {}
+            view = {k: deepcopy(v) for k, v in old.items() if k not in {'internalShots', 'candidates', 'selectedId', 'storyboardText', 'storyboardContent'}}
+            view.update(id=old.get('id') or uuid4().hex, duration=float(camera[2]),
+                        title=old.get('title') or f'画面 {j+1}', framing=camera[1].rstrip('，,· '),
+                        action=camera[3].strip(), dialogue='', performance='', emotion='')
+            segments.number(view['duration'], '画面时长')
+            voices = list(VOICE.finditer(prose))
+            view['performance'] = '\n'.join(re.split(r'[｜|]\s*对白[：:]',m[1],maxsplit=1)[0].strip() for m in voices if not m[1].lstrip().startswith('对白'))
+            dialogue = []
+            for voice in voices:
+                parts = re.split(r'[｜|]', voice[1], maxsplit=1)
+                spoken = re.search(r'(?:^|[｜|]\s*)对白[：:]\s*([\s\S]*)', voice[1])
+                if spoken and spoken[1].strip() not in {'', '无', '无对白'}:
+                    dialogue.append(('' if voice[1].lstrip().startswith('对白') else parts[0].strip() + '：') + spoken[1].strip())
+            view['dialogue'] = '\n'.join(dialogue)
+            view['emotion'] = field_block(prose, '情绪')
+            # Optional continuity notes are part of the readable paragraph.
+            for name, key in [('起始', 'opening'), ('落点', 'ending'), ('音效', 'sound')]:
+                value = field_block(prose, name)
+                if value or key not in view or view['action'] != old.get('action'):
+                    view[key] = value
+            view['storyboardText'] = prose
+            view['storyboardContent'] = content(view)
+            views.append(view)
+        shot['internalShots'] = views
+        shot.update(segments.aggregate(views))
+        if abs(shot['duration'] - duration) > 1e-6:
+            raise ValueError(f'「{label}」标题为{duration:g}秒，画面合计{shot["duration"]:g}秒；请调整正文中的秒数。正文已保留。')
+        shot['storyboardText'] = raw
+        shot['storyboardContent'] = content(shot)
+        rows.append(shot)
+    return rows
+
+
+def format_shot(shot, number=1):
+    """Use the authored document while current; project old plans without inventing acting."""
+    saved = original_text(shot)
+    if saved:
+        return saved
+    views = shot.get('internalShots') or [shot]
+    duration = sum(v.get('duration', 6) for v in views)
+    title = re.sub(r'\s*\n\s*', ' ', shot.get('title', '未命名分镜'))
+    lines = [f'【分镜{number:02d} · {title}｜{duration:g}秒】']
+    for label, key in [('场景', 'scene'), ('人物', 'cast'), ('物品', 'propsText'), ('站位', 'staging'), ('风格', 'visualStyle')]:
+        if shot.get(key):
+            lines.append(label + '：' + str(shot[key]))
+    for row in views:
+        lines.append('')
+        saved = original_text(row)
+        if saved:
+            lines.append(saved)
+            continue
+        lines.append(f'【{row.get("framing") or "画面"}，约{row.get("duration", 6):g}秒：{row.get("action", "")}】')
+        directions = row.get('performance', '').splitlines()
+        turns = row.get('dialogue', '').splitlines()
+        for i in range(max(len(directions), len(turns))):
+            turn = turns[i] if i < len(turns) else ''
+            speaker, sep, words = turn.partition('：')
+            direction = directions[i] if i < len(directions) else (speaker if sep else '')
+            # Legacy performance values may still contain the spoken line.
+            direction = re.split(r'[｜|]\s*对白[：:]', direction, maxsplit=1)[0]
+            lines.append('【配音指令：' + (direction + '｜' if direction else '') + '对白：' + (words if sep else turn) + '】')
+        if row.get('emotion'):
+            lines.append('情绪：' + row['emotion'])
+        # Continuity metadata stays behind the editor instead of becoming another checklist.
+        for label, key in [('音效', 'sound')]:
+            if row.get(key):
+                lines.append(label + '：' + row[key])
+    return '\n'.join(lines)
+
+
+def format_parts(parts):
+    return '\n\n@\n\n'.join(format_shot(s, i+1) for i, s in enumerate(s for part in parts for s in part['shots']))

@@ -10,7 +10,7 @@ import re
 from uuid import uuid4
 
 TEXT_FIELDS = ('title', 'source', 'action', 'dialogue', 'opening', 'ending', 'framing',
-               'sound', 'scene', 'timeLayer', 'transition', 'function')
+               'sound', 'scene', 'timeLayer', 'transition', 'function', 'performance', 'emotion')
 
 
 def number(value, label, minimum=0):
@@ -68,12 +68,16 @@ def timeline(shot):
 
 def description(shot, style=''):
     """Compile user-authored camera data as ordinary request content."""
+    if shot.get('storyboardText'):
+        import storyboard_prose
+        return storyboard_prose.format_shot(shot)
     text = [style, f'生成段：{shot["title"]}；计划时长 {shot["duration"]:g} 秒']
     for row in timeline(shot):
         text.append(f'[{row["start"]:g}–{row["end"]:g}秒] {row.get("framing", "")}')
         text.extend(f'{label}：{row[key]}' for key, label in (
             ('scene', '场景'), ('timeLayer', '时间层'), ('transition', '转场'), ('opening', '起态'),
-            ('action', '画面与动作'), ('dialogue', '台词'), ('sound', '声音'), ('ending', '末态')) if row.get(key))
+            ('action', '画面与动作'), ('dialogue', '台词'), ('performance', '配音表演'), ('emotion', '情绪'),
+            ('sound', '声音'), ('ending', '末态')) if row.get(key))
     return '\n'.join(text)
 
 

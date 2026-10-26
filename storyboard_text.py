@@ -51,6 +51,18 @@ def parse_review_text(text, parts):
     """Parse the exact saved text for both preview and atomic confirmation."""
     if not isinstance(text, str) or not text.strip():
         raise ValueError('请至少保留一个分镜。')
+    import storyboard_prose as SP
+    if SP.GROUP.search(text):
+        base = [s for part in parts for s in part['shots']]
+        owners = {s['id']: i for i, part in enumerate(parts) for s in part['shots']}
+        result, previous = [], 0
+        for shot in SP.parse(text, base):
+            owner = owners.get(shot['id'], previous)
+            if not result or owner != previous:
+                result.append({**deepcopy(parts[owner]), 'shots': []})
+            result[-1]['shots'].append(shot)
+            previous = owner
+        return result
     base = [(pi, s) for pi, part in enumerate(parts) for s in part['shots']]
     result = []
     numbers, identifiers, ambiguous = {}, {}, set()
