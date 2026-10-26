@@ -155,7 +155,7 @@ def parse(text, bases=()):
             # Optional continuity notes are part of the readable paragraph.
             for name, key in [('起始', 'opening'), ('落点', 'ending'), ('音效', 'sound')]:
                 value = field_block(prose, name)
-                if value or key not in view or view['action'] != old.get('action'):
+                if key == 'sound' or value or key not in view or view['action'] != old.get('action') or field_block(old.get('storyboardText', ''), name):
                     view[key] = value
             view['storyboardText'] = prose
             view['storyboardContent'] = content(view)
