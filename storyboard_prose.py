@@ -94,7 +94,7 @@ def parse(text, bases=()):
         fallback = bases[index] if 0 <= index < len(bases) else {}
         if fallback.get('id') in reserved | used:
             fallback = {}
-        base = next((s for s in matches if s.get('id') not in used), fallback)
+        base = next((s for s in matches if s.get('id') not in used), {} if matches else fallback)
         shot = deepcopy(base)
         shot['id'] = shot.get('id') or uuid4().hex
         if shot['id'] in used:
