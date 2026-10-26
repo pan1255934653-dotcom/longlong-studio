@@ -42,6 +42,12 @@ def parse(text, bases=()):
         raise ValueError('分镜正文需要“【第1集-01｜15秒】”这样的分组标题。正文已保留。')
     if clean[:headings[0].start()].strip():
         raise ValueError('请将分镜正文放在分组标题之后；开头文字已保留。')
+    by_label = {}
+    for number, base in enumerate(bases, 1):
+        labels = {m[1].strip() for value in (base.get('storyboardText', ''), format_shot(base, number))
+                  if (m := GROUP.search(value))}
+        for label in labels:
+            by_label.setdefault(label, []).append(base)
     rows, used = [], set()
     for i, heading in enumerate(headings):
         end = headings[i+1].start() if i+1 < len(headings) else len(clean)
@@ -49,8 +55,10 @@ def parse(text, bases=()):
         label, duration = heading[1].strip(), float(heading[2])
         ordinal = re.match(r'(?:分镜|第[^\s-]+集-)\s*(\d+)', label)
         index = int(ordinal[1])-1 if ordinal else i
-        base = deepcopy(bases[index]) if 0 <= index < len(bases) else {}
-        shot = base
+        matches = by_label.get(label, [])
+        base = next((s for s in matches if s.get('id') not in used), matches[0] if matches else
+                    bases[index] if 0 <= index < len(bases) else {})
+        shot = deepcopy(base)
         shot['id'] = shot.get('id') or uuid4().hex
         if shot['id'] in used:
             shot['id'] = uuid4().hex
@@ -73,6 +81,7 @@ def parse(text, bases=()):
             view.update(id=old.get('id') or uuid4().hex, duration=float(camera[2]),
                         title=old.get('title') or f'画面 {j+1}', framing=camera[1].rstrip('，,· '),
                         action=camera[3].strip(), dialogue='', performance='', emotion='')
+            view['scene'] = shot['scene'] if shot['scene'] or shot['scene'] != base.get('scene', '') else old.get('scene', '')
             segments.number(view['duration'], '画面时长')
             voices = list(VOICE.finditer(prose))
             view['performance'] = '\n'.join(re.split(r'[｜|]\s*对白[：:]',m[1],maxsplit=1)[0].strip() for m in voices if not m[1].lstrip().startswith('对白'))
