@@ -94,6 +94,8 @@ def parse(text, bases=()):
             views.append(view)
         shot['internalShots'] = views
         shot.update(segments.aggregate(views))
+        if shot.get('generationDuration',shot['duration']) < shot['duration']:
+            shot.pop('generationDuration')
         if abs(shot['duration'] - duration) > 1e-6:
             raise ValueError(f'「{label}」标题为{duration:g}秒，画面合计{shot["duration"]:g}秒；请调整正文中的秒数。正文已保留。')
         shot['storyboardText'] = raw
@@ -129,6 +131,9 @@ def format_shot(shot, number=1):
             direction = directions[i] if i < len(directions) else (speaker if sep else '')
             # Legacy performance values may still contain the spoken line.
             direction = re.split(r'[｜|]\s*对白[：:]', direction, maxsplit=1)[0]
+            if sep and direction and re.split(r'[｜|]', direction, maxsplit=1)[0].strip() != speaker.strip():
+                details = re.split(r'[｜|]', direction)[1:]
+                direction = '｜'.join([speaker, *(s for s in details if not re.match(r'\s*VoiceID\s*[：:]', s, re.I))])
             lines.append('【配音指令：' + (direction + '｜' if direction else '') + '对白：' + (words if sep else turn) + '】')
         if row.get('emotion'):
             lines.append('情绪：' + row['emotion'])
