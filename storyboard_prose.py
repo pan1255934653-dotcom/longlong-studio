@@ -9,12 +9,13 @@ import segments
 GROUP = re.compile(r'(?m)^【([^\n【】]+?)[｜|]\s*(\d+(?:\.\d+)?)\s*秒】[ \t]*$')
 CAMERA = re.compile(r'(?m)^【([^\n【】]*?)[，,·\s]*约?\s*(\d+(?:\.\d+)?)\s*秒[：:]([\s\S]*?)】[ \t]*(?=\n|$)')
 VOICE = re.compile(r'【配音指令[：:]([\s\S]*?)】[ \t]*(?=\n|$)')
+GLOBAL_NOTES = re.compile(r'(?im)^[（(]no\b[^\n]*[)）][ \t]*$')
 GROUP_FIELDS = {'场景': 'scene', '人物': 'cast', '物品': 'propsText',
                 '站位': 'staging', '风格': 'visualStyle'}
 CONTENT_FIELDS = ('title', 'duration', 'scene', 'cast', 'propsText', 'staging', 'visualStyle',
-                  'action', 'dialogue', 'framing', 'opening', 'ending', 'sound', 'performance', 'emotion')
+                  'action', 'dialogue', 'framing', 'opening', 'ending', 'sound', 'performance', 'emotion', 'proseNotes')
 EXTRA_FIELDS = ('cast', 'propsText', 'staging', 'visualStyle', 'performance', 'emotion',
-                'storyboardText', 'storyboardContent')
+                'storyboardText', 'storyboardContent', 'proseNotes')
 
 
 def content(shot):
@@ -28,9 +29,33 @@ def original_text(shot):
     return shot.get('storyboardText') if shot.get('storyboardContent') == content(shot) else None
 
 
+def field_pattern(label):
+    return r'(?m)^' + re.escape(label) + r'[：:][ \t]*([^\n]*(?:\n(?![^\n：:]{1,16}[：:]|【|[（(]no\b|@|---)[^\n]+)*)'
+
+
 def field_block(text, label):
-    match = re.search(r'(?m)^' + re.escape(label) + r'[：:][ \t]*([^\n]*(?:\n(?![^\n：:]{1,16}[：:]|【|\(no |@|---)[^\n]+)*)', text)
+    match = re.search(field_pattern(label), text)
     return match[1].strip() if match else ''
+
+
+def free_notes(text):
+    text = VOICE.sub('', CAMERA.sub('', GROUP.sub('', text)))
+    for label in [*GROUP_FIELDS, '道具', '情绪', '起始', '落点', '音效']:
+        text = re.sub(field_pattern(label), '', text)
+    return text.strip()
+
+
+def notes_for(shot, group=False):
+    if 'proseNotes' in shot:
+        return shot['proseNotes']
+    text = shot.get('storyboardText', '')
+    if group and (camera := CAMERA.search(text)):
+        return '\n'.join(filter(None, [free_notes(text[:camera.start()]), *GLOBAL_NOTES.findall(text)]))
+    return free_notes(text)
+
+
+def without_common_notes(text, common):
+    return '\n'.join(line for line in text.splitlines() if line.strip() not in {s.strip() for s in common.splitlines()}).strip() if common else text
 
 
 def voice_content(prose):
@@ -106,6 +131,7 @@ def parse(text, bases=()):
         if not cameras:
             raise ValueError(f'「{label}」缺少带秒数的画面，例如“【50mm近景，约3秒：推门进入。】”。正文已保留。')
         intro = raw[heading.end()-heading.start():cameras[0].start()]
+        shot['proseNotes'] = '\n'.join(filter(None, [free_notes(intro), *GLOBAL_NOTES.findall(raw)]))
         for name, key in GROUP_FIELDS.items():
             value = field_block(intro, name) or (field_block(intro, '道具') if name == '物品' else '')
             shot[key] = value
@@ -124,6 +150,7 @@ def parse(text, bases=()):
                 view[key] = field_block(prose, name) or inherited
             segments.number(view['duration'], '画面时长')
             view.update(voice_content(prose))
+            view['proseNotes'] = free_notes(GLOBAL_NOTES.sub('', prose))
             view['emotion'] = field_block(prose, '情绪')
             # Optional continuity notes are part of the readable paragraph.
             for name, key in [('起始', 'opening'), ('落点', 'ending'), ('音效', 'sound')]:
@@ -164,11 +191,14 @@ def format_shot(shot, number=1):
     for label, key in [('场景', 'scene'), ('人物', 'cast'), ('物品', 'propsText'), ('站位', 'staging'), ('风格', 'visualStyle')]:
         if shot.get(key):
             lines.append(label + '：' + str(shot[key]))
+    common_notes = notes_for(shot, group=True)
+    if common_notes:
+        lines.append(common_notes)
     for row in views:
         lines.append('')
         saved = original_text(row)
         if saved:
-            lines.append(saved)
+            lines.append(without_common_notes(saved, common_notes))
             append_camera_context(lines, row, shot, saved)
             continue
         lines.append(f'【{row.get("framing") or "画面"}，约{row.get("duration", 6):g}秒：{row.get("action", "")}】')
@@ -191,6 +221,9 @@ def format_shot(shot, number=1):
             if row.get(key):
                 lines.append(label + '：' + row[key])
         append_camera_context(lines, row, shot)
+        notes = without_common_notes(notes_for(row), common_notes)
+        if notes:
+            lines.append(notes)
     return '\n'.join(lines)
 
 

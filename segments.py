@@ -11,8 +11,8 @@ from uuid import uuid4
 
 TEXT_FIELDS = ('title', 'source', 'action', 'dialogue', 'opening', 'ending', 'framing',
                'sound', 'scene', 'timeLayer', 'transition', 'function', 'performance', 'emotion',
-               'cast', 'propsText', 'staging', 'visualStyle')
-CONTEXT_FIELDS = ('scene', 'cast', 'propsText', 'staging', 'visualStyle')
+               'cast', 'propsText', 'staging', 'visualStyle', 'proseNotes')
+CONTEXT_FIELDS = ('scene', 'cast', 'propsText', 'staging', 'visualStyle', 'proseNotes')
 
 
 def number(value, label, minimum=0):
@@ -24,10 +24,14 @@ def number(value, label, minimum=0):
 def views(shot):
     if 'internalShots' in shot:
         rows = deepcopy(shot['internalShots'])
+        import storyboard_prose as SP
         for row in rows:
             for key in CONTEXT_FIELDS:
-                if key not in row and shot.get(key):
+                if key != 'proseNotes' and key not in row and shot.get(key):
                     row[key] = shot[key]
+            notes = [SP.notes_for(shot, group=True), SP.notes_for(row)]
+            if any(notes):
+                row['proseNotes'] = '\n'.join(dict.fromkeys(line for note in notes for line in note.splitlines() if line.strip()))
         return rows
     row = {k: deepcopy(shot.get(k, '')) for k in TEXT_FIELDS}
     row.update(id='view-' + shot['id'], duration=shot['duration'], sourceShotId=shot['id'])
@@ -91,7 +95,7 @@ def description(shot, style=''):
             ('scene', '场景'), ('cast', '人物'), ('propsText', '物品'), ('staging', '站位'), ('visualStyle', '风格'),
             ('timeLayer', '时间层'), ('transition', '转场'), ('opening', '起态'),
             ('action', '画面与动作'), ('dialogue', '台词'), ('performance', '配音表演'), ('emotion', '情绪'),
-            ('sound', '声音'), ('ending', '末态')) if row.get(key))
+            ('sound', '声音'), ('ending', '末态'), ('proseNotes', '补充要求')) if row.get(key))
     return '\n'.join(text)
 
 
