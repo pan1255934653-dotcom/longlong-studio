@@ -10,7 +10,9 @@ import re
 from uuid import uuid4
 
 TEXT_FIELDS = ('title', 'source', 'action', 'dialogue', 'opening', 'ending', 'framing',
-               'sound', 'scene', 'timeLayer', 'transition', 'function', 'performance', 'emotion')
+               'sound', 'scene', 'timeLayer', 'transition', 'function', 'performance', 'emotion',
+               'cast', 'propsText', 'staging', 'visualStyle')
+CONTEXT_FIELDS = ('scene', 'cast', 'propsText', 'staging', 'visualStyle')
 
 
 def number(value, label, minimum=0):
@@ -21,7 +23,12 @@ def number(value, label, minimum=0):
 
 def views(shot):
     if 'internalShots' in shot:
-        return deepcopy(shot['internalShots'])
+        rows = deepcopy(shot['internalShots'])
+        for row in rows:
+            for key in CONTEXT_FIELDS:
+                if key not in row and shot.get(key):
+                    row[key] = shot[key]
+        return rows
     row = {k: deepcopy(shot.get(k, '')) for k in TEXT_FIELDS}
     row.update(id='view-' + shot['id'], duration=shot['duration'], sourceShotId=shot['id'])
     for key in ('scriptLink', 'audioMediaId', 'audioOffset', 'speechDuration'):
@@ -81,7 +88,8 @@ def description(shot, style=''):
     for row in timeline(shot):
         text.append(f'[{row["start"]:g}–{row["end"]:g}秒] {row.get("framing", "")}')
         text.extend(f'{label}：{row[key]}' for key, label in (
-            ('scene', '场景'), ('timeLayer', '时间层'), ('transition', '转场'), ('opening', '起态'),
+            ('scene', '场景'), ('cast', '人物'), ('propsText', '物品'), ('staging', '站位'), ('visualStyle', '风格'),
+            ('timeLayer', '时间层'), ('transition', '转场'), ('opening', '起态'),
             ('action', '画面与动作'), ('dialogue', '台词'), ('performance', '配音表演'), ('emotion', '情绪'),
             ('sound', '声音'), ('ending', '末态')) if row.get(key))
     return '\n'.join(text)
@@ -142,7 +150,12 @@ def compose(sources, rows=None):
     for row in rows:
         if row['id'] in seen: row['id'] = uuid4().hex
         seen.add(row['id'])
-    result = SB.new_shot(dict(title=' / '.join(dict.fromkeys(r.get('title') or '画面' for r in rows)), **aggregate(rows), internalShots=rows))
+    common = {k: rows[0][k] for k in CONTEXT_FIELDS if rows[0].get(k) and all(r.get(k) == rows[0][k] for r in rows)}
+    result = SB.new_shot(dict(title=' / '.join(dict.fromkeys(r.get('title') or '画面' for r in rows)), **aggregate(rows), **common, internalShots=rows))
+    if any(s.get('storyboardText') for s in sources):
+        import storyboard_prose as SP
+        result['storyboardText'] = SP.format_shot(result)
+        result['storyboardContent'] = SP.content(result)
     result['derivedFrom'] = [s['id'] for s in sources]
     result['referenceBindings'] = []
     for source in sources:

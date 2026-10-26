@@ -82,6 +82,7 @@ def parse(text, bases=()):
                   if (m := GROUP.search(value))}
         for label in labels:
             by_label.setdefault(label, []).append(base)
+    reserved = {s.get('id') for h in headings for s in by_label.get(h[1].strip(), [])}
     rows, used = [], set()
     for i, heading in enumerate(headings):
         end = headings[i+1].start() if i+1 < len(headings) else len(clean)
@@ -90,8 +91,10 @@ def parse(text, bases=()):
         ordinal = re.match(r'(?:分镜|第[^\s-]+集-)\s*(\d+)', label)
         index = int(ordinal[1])-1 if ordinal else i
         matches = by_label.get(label, [])
-        base = next((s for s in matches if s.get('id') not in used), matches[0] if matches else
-                    bases[index] if 0 <= index < len(bases) else {})
+        fallback = bases[index] if 0 <= index < len(bases) else {}
+        if fallback.get('id') in reserved | used:
+            fallback = {}
+        base = next((s for s in matches if s.get('id') not in used), fallback)
         shot = deepcopy(base)
         shot['id'] = shot.get('id') or uuid4().hex
         if shot['id'] in used:
@@ -116,7 +119,9 @@ def parse(text, bases=()):
             view.update(id=old.get('id') or uuid4().hex, duration=float(camera[2]),
                         title=old.get('title') or f'画面 {j+1}', framing=camera[1].rstrip('，,· '),
                         action=camera[3].strip(), dialogue='', performance='', emotion='')
-            view['scene'] = shot['scene'] if shot['scene'] or shot['scene'] != base.get('scene', '') else old.get('scene', '')
+            for name, key in GROUP_FIELDS.items():
+                inherited = shot[key] if shot[key] or shot[key] != base.get(key, '') else old.get(key, '')
+                view[key] = field_block(prose, name) or inherited
             segments.number(view['duration'], '画面时长')
             view.update(voice_content(prose))
             view['emotion'] = field_block(prose, '情绪')
@@ -140,6 +145,13 @@ def parse(text, bases=()):
     return rows
 
 
+def append_camera_context(lines, row, shot, saved=''):
+    for label, key in GROUP_FIELDS.items():
+        value = row.get(key)
+        if value and value != shot.get(key) and field_block(saved, label) != value:
+            lines.append(label + '：' + value)
+
+
 def format_shot(shot, number=1):
     """Use the authored document while current; project old plans without inventing acting."""
     saved = original_text(shot)
@@ -157,6 +169,7 @@ def format_shot(shot, number=1):
         saved = original_text(row)
         if saved:
             lines.append(saved)
+            append_camera_context(lines, row, shot, saved)
             continue
         lines.append(f'【{row.get("framing") or "画面"}，约{row.get("duration", 6):g}秒：{row.get("action", "")}】')
         directions = row.get('performance', '').splitlines()
@@ -177,6 +190,7 @@ def format_shot(shot, number=1):
         for label, key in [('音效', 'sound')]:
             if row.get(key):
                 lines.append(label + '：' + row[key])
+        append_camera_context(lines, row, shot)
     return '\n'.join(lines)
 
 
