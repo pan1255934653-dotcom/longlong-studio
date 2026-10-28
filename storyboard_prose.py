@@ -38,10 +38,16 @@ def field_block(text, label):
     return match[1].strip() if match else ''
 
 
-def free_notes(text):
+def free_notes(text, group=False):
     text = VOICE.sub('', CAMERA.sub('', GROUP.sub('', text)))
-    for label in [*GROUP_FIELDS, '道具', '情绪', '起始', '落点', '音效']:
-        text = re.sub(field_pattern(label), '', text)
+    # Only the first occurrence of each group field is mapped into metadata.
+    # Other field-like instructions remain prose, including sound/continuity
+    # notes which have no structured destination in the group introduction.
+    labels = [*GROUP_FIELDS] if group else [*GROUP_FIELDS, '道具', '情绪', '起始', '落点', '音效']
+    if group and not re.search(field_pattern('物品'), text):
+        labels[labels.index('物品')] = '道具'
+    for label in labels:
+        text = re.sub(field_pattern(label), '', text, count=1 if group else 0)
     return text.strip()
 
 
@@ -50,7 +56,7 @@ def notes_for(shot, group=False):
         return shot['proseNotes']
     text = shot.get('storyboardText', '')
     if group and (camera := CAMERA.search(text)):
-        return '\n'.join(filter(None, [free_notes(text[:camera.start()]), *GLOBAL_NOTES.findall(text)]))
+        return '\n'.join(filter(None, [free_notes(text[:camera.start()], group=True), *GLOBAL_NOTES.findall(text)]))
     return free_notes(text)
 
 
@@ -135,7 +141,7 @@ def parse(text, bases=()):
         intro = raw[heading.end()-start:cameras[0].start()]
         # Keep introductory explanations verbatim with the first group, including
         # when later workbench edits require rebuilding its readable document.
-        shot['proseNotes'] = '\n'.join(filter(None, [preamble if i == 0 else '', free_notes(intro), *GLOBAL_NOTES.findall(raw)]))
+        shot['proseNotes'] = '\n'.join(filter(None, [preamble if i == 0 else '', free_notes(intro, group=True), *GLOBAL_NOTES.findall(raw)]))
         for name, key in GROUP_FIELDS.items():
             value = field_block(intro, name) or (field_block(intro, '道具') if name == '物品' else '')
             shot[key] = value
