@@ -99,8 +99,9 @@ def parse(text, bases=()):
     headings = list(GROUP.finditer(clean))
     if not headings:
         raise ValueError('分镜正文需要“【第1集-01｜15秒】”这样的分组标题。正文已保留。')
-    if clean[:headings[0].start()].strip():
-        raise ValueError('请将分镜正文放在分组标题之后；开头文字已保留。')
+    preamble = clean[:headings[0].start()].strip()
+    if CAMERA.search(preamble) or VOICE.search(preamble):
+        raise ValueError('开头的画面或配音缺少分组标题，请补充分组标题后重新核对。正文已保留。')
     by_label = {}
     for number, base in enumerate(bases, 1):
         labels = {m[1].strip() for value in (base.get('storyboardText', ''), format_shot(base, number))
@@ -111,7 +112,8 @@ def parse(text, bases=()):
     rows, used = [], set()
     for i, heading in enumerate(headings):
         end = headings[i+1].start() if i+1 < len(headings) else len(clean)
-        raw = re.sub(r'\n\s*(?:@|-+)\s*$', '', clean[heading.start():end]).strip()
+        start = 0 if i == 0 else heading.start()
+        raw = re.sub(r'\n\s*(?:@|-+)\s*$', '', clean[start:end]).strip()
         label, duration = heading[1].strip(), float(heading[2])
         ordinal = re.match(r'(?:分镜|第[^\s-]+集-)\s*(\d+)', label)
         index = int(ordinal[1])-1 if ordinal else i
@@ -130,8 +132,10 @@ def parse(text, bases=()):
         cameras = list(CAMERA.finditer(raw))
         if not cameras:
             raise ValueError(f'「{label}」缺少带秒数的画面，例如“【50mm近景，约3秒：推门进入。】”。正文已保留。')
-        intro = raw[heading.end()-heading.start():cameras[0].start()]
-        shot['proseNotes'] = '\n'.join(filter(None, [free_notes(intro), *GLOBAL_NOTES.findall(raw)]))
+        intro = raw[heading.end()-start:cameras[0].start()]
+        # Keep introductory explanations verbatim with the first group, including
+        # when later workbench edits require rebuilding its readable document.
+        shot['proseNotes'] = '\n'.join(filter(None, [preamble if i == 0 else '', free_notes(intro), *GLOBAL_NOTES.findall(raw)]))
         for name, key in GROUP_FIELDS.items():
             value = field_block(intro, name) or (field_block(intro, '道具') if name == '物品' else '')
             shot[key] = value
