@@ -8,6 +8,11 @@ import segments
 
 GROUP = re.compile(r'(?m)^【([^\n【】]+?)[｜|]\s*(\d+(?:\.\d+)?)\s*秒】[ \t]*$')
 CAMERA = re.compile(r'(?m)^【([^\n【】]*?)[，,·\s]*约?\s*(\d+(?:\.\d+)?)\s*秒[：:]([\s\S]*?)】[ \t]*(?=\n|$)')
+# A missing newline can attach a complete camera block to a metadata row.
+# Match its original span; do not rewrite the source to make the regex fit.
+CAMERA_CANDIDATE = re.compile(CAMERA.pattern.replace('(?m)^', '(?m)', 1))
+INLINE_CAMERA_FIELDS = re.compile(r'^(?:情绪|起始|落点|音效|场景|人物|物品|道具|站位|风格)[：:]')
+EXAMPLE_PREFIX = re.compile(r'示例|样例|例如|比如|示范|参考格式|[“”「」『』`\"\']')
 VOICE = re.compile(r'【配音指令[：:]([\s\S]*?)】[ \t]*(?=\n|$)')
 GLOBAL_NOTES = re.compile(r'(?im)^[（(]no\b[^\n]*[)）][ \t]*$')
 GROUP_FIELDS = {'场景': 'scene', '人物': 'cast', '物品': 'propsText',
@@ -38,8 +43,34 @@ def field_block(text, label):
     return match[1].strip() if match else ''
 
 
+def cameras_in(text):
+    """Recognize authored camera blocks, including a joined metadata line.
+
+    Inline quoted examples and commentary are prose, not additional shots.
+    Returned match spans refer to the unchanged original text.
+    """
+    cursor = 0
+    while match := CAMERA_CANDIDATE.search(text, cursor):
+        line_start = text.rfind('\n', 0, match.start()) + 1
+        prefix = text[line_start:match.start()].strip()
+        if not prefix or (INLINE_CAMERA_FIELDS.match(prefix) and not EXAMPLE_PREFIX.search(prefix)):
+            yield match
+            cursor = match.end()
+        else:
+            # A quoted example may end in a quote rather than a newline. Its
+            # loose regex match can extend across the next real camera; resume
+            # after its opening bracket so that real camera is still examined.
+            cursor = match.start() + 1
+
+
+def without_cameras(text):
+    for camera in reversed(list(cameras_in(text))):
+        text = text[:camera.start()] + text[camera.end():]
+    return text
+
+
 def free_notes(text, group=False):
-    text = VOICE.sub('', CAMERA.sub('', GROUP.sub('', text)))
+    text = VOICE.sub('', without_cameras(GROUP.sub('', text)))
     # Only the first occurrence of each group field is mapped into metadata.
     # Other field-like instructions remain prose, including sound/continuity
     # notes which have no structured destination in the group introduction.
@@ -55,7 +86,7 @@ def notes_for(shot, group=False):
     if 'proseNotes' in shot:
         return shot['proseNotes']
     text = shot.get('storyboardText', '')
-    if group and (camera := CAMERA.search(text)):
+    if group and (camera := next(cameras_in(text), None)):
         return '\n'.join(filter(None, [free_notes(text[:camera.start()], group=True), *GLOBAL_NOTES.findall(text)]))
     return free_notes(text)
 
@@ -99,14 +130,27 @@ def match_views(cameras, prose_blocks, old_views):
 
 
 def parse(text, bases=()):
-    """Extract timed camera plans; exact group/voice/acting prose stays attached."""
+    """Extract authored plans; inconsistent durations cannot be adopted silently."""
+    return _parse(text, bases, strict=True)['shots']
+
+
+def inspect(text, bases=()):
+    """Return a non-mutating recovery candidate and source timing diagnostics.
+
+    The caller must explicitly choose to use a candidate. No stored storyboard,
+    selected media or task history is changed by inspecting the original prose.
+    """
+    return _parse(text, bases, strict=False)
+
+
+def _parse(text, bases, *, strict):
     clean = text.strip().replace('\r\n', '\n').replace('\r', '\n')
     clean = re.sub(r'^```(?:text|markdown)?\s*\n|\n```$', '', clean)
     headings = list(GROUP.finditer(clean))
     if not headings:
         raise ValueError('分镜正文需要“【第1集-01｜15秒】”这样的分组标题。正文已保留。')
     preamble = clean[:headings[0].start()].strip()
-    if CAMERA.search(preamble) or VOICE.search(preamble):
+    if next(cameras_in(preamble), None) or VOICE.search(preamble):
         raise ValueError('开头的画面或配音缺少分组标题，请补充分组标题后重新核对。正文已保留。')
     by_label = {}
     for number, base in enumerate(bases, 1):
@@ -115,7 +159,7 @@ def parse(text, bases=()):
         for label in labels:
             by_label.setdefault(label, []).append(base)
     reserved = {s.get('id') for h in headings for s in by_label.get(h[1].strip(), [])}
-    rows, used = [], set()
+    rows, used, groups, issues = [], set(), [], []
     for i, heading in enumerate(headings):
         end = headings[i+1].start() if i+1 < len(headings) else len(clean)
         start = 0 if i == 0 else heading.start()
@@ -135,7 +179,7 @@ def parse(text, bases=()):
         used.add(shot['id'])
         title = label.split(' · ', 1)[-1] if ' · ' in label else base.get('title') or label
         shot['title'] = base.get('title') if title == re.sub(r'\s*\n\s*', ' ', base.get('title', '')) else title
-        cameras = list(CAMERA.finditer(raw))
+        cameras = list(cameras_in(raw))
         if not cameras:
             raise ValueError(f'「{label}」缺少带秒数的画面，例如“【50mm近景，约3秒：推门进入。】”。正文已保留。')
         intro = raw[heading.end()-start:cameras[0].start()]
@@ -174,12 +218,27 @@ def parse(text, bases=()):
         shot.update(segments.aggregate(views))
         if shot.get('generationDuration',shot['duration']) < shot['duration']:
             shot.pop('generationDuration')
-        if abs(shot['duration'] - duration) > 1e-6:
-            raise ValueError(f'「{label}」标题为{duration:g}秒，画面合计{shot["duration"]:g}秒；请调整正文中的秒数。正文已保留。')
+        mismatch = abs(shot['duration'] - duration) > 1e-6
+        if mismatch:
+            message = f'「{label}」标题为{duration:g}秒，画面合计{shot["duration"]:g}秒；请调整正文中的秒数。正文已保留。'
+            if strict:
+                raise ValueError(message)
+            issues.append(dict(code='duration_mismatch', group=i+1, label=label,
+                               declaredDuration=duration, actualDuration=shot['duration'], message=message))
+        inline = [j+1 for j, c in enumerate(cameras) if raw[raw.rfind('\n', 0, c.start())+1:c.start()].strip()]
+        if inline:
+            issues.append(dict(code='inline_camera', group=i+1, label=label, views=inline,
+                               message=f'「{label}」画面' + '、'.join(map(str, inline)) + '与上一行文字相连，已识别为独立画面；原文保留。'))
+        groups.append(dict(label=label, declaredDuration=duration, actualDuration=shot['duration'], viewCount=len(views)))
         shot['storyboardText'] = raw
-        shot['storyboardContent'] = content(shot)
+        if mismatch:
+            # A recovery candidate must render its actual timing, not reuse a
+            # conflicting title as if it were current. The source remains above.
+            shot.pop('storyboardContent', None)
+        else:
+            shot['storyboardContent'] = content(shot)
         rows.append(shot)
-    return rows
+    return dict(sourceText=text, shots=rows, groups=groups, issues=issues)
 
 
 def append_camera_context(lines, row, shot, saved=''):
