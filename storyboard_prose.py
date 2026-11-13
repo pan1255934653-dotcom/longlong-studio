@@ -150,7 +150,7 @@ def match_groups(labels, bases):
     by_label = {}
     for number, base in enumerate(bases, 1):
         old_labels = {m[1].strip() for value in (base.get('storyboardText', ''), format_shot(base, number))
-                      if (m := GROUP.search(value))}
+                      if (m := GROUP.search(value) or GROUP_LABEL.search(value))}
         for label in old_labels:
             by_label.setdefault(label, []).append(base)
     reserved = {s.get('id') for label in labels for s in by_label.get(label, [])}
