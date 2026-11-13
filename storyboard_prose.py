@@ -143,6 +143,30 @@ def inspect(text, bases=()):
     return _parse(text, bases, strict=False)
 
 
+def match_groups(labels, bases):
+    """Reserve exact matches across the whole document before ordinal fallback."""
+    by_label = {}
+    for number, base in enumerate(bases, 1):
+        old_labels = {m[1].strip() for value in (base.get('storyboardText', ''), format_shot(base, number))
+                      if (m := GROUP.search(value))}
+        for label in old_labels:
+            by_label.setdefault(label, []).append(base)
+    reserved = {s.get('id') for label in labels for s in by_label.get(label, [])}
+    result, used = [], set()
+    for i, label in enumerate(labels):
+        ordinal = re.match(r'(?:分镜|第[^\s-]+集-)\s*(\d+)', label)
+        index = int(ordinal[1])-1 if ordinal else i
+        matches = by_label.get(label, [])
+        fallback = bases[index] if 0 <= index < len(bases) else {}
+        if fallback.get('id') in reserved | used:
+            fallback = {}
+        base = next((s for s in matches if s.get('id') not in used), {} if matches else fallback)
+        if base:
+            used.add(base.get('id'))
+        result.append(base)
+    return result
+
+
 def review(text, bases=()):
     """Keep manually imported prose editable even when its syntax is incomplete."""
     if not isinstance(text, str) or not text.strip():
@@ -154,21 +178,19 @@ def review(text, bases=()):
         headings = list(GROUP.finditer(clean))
         blocks = [clean[0 if i == 0 else h.start():headings[i+1].start() if i+1 < len(headings) else len(clean)]
                   for i, h in enumerate(headings)] if headings else re.split(r'(?m)^\s*@\s*$', clean)
+        matched_bases = match_groups([h[1].strip() for h in headings], bases)
         report = dict(shots=[], issues=[])
         used = set()
         for i, block in enumerate(filter(str.strip, blocks)):
             raw = re.sub(r'\n\s*(?:@|-+)\s*$', '', block).strip()
-            available = [b for b in bases if b.get('id') not in used]
+            base = matched_bases[i] if headings else {}
             try:
-                part = inspect(raw, available)
+                part = _parse(raw, bases, strict=False, matched_bases=[base])
                 shot = part['shots'][0]
                 report['issues'].extend(part['issues'])
             except ValueError as error:
                 heading = GROUP.search(raw)
                 label = heading[1].strip() if heading else f'分镜{i+1:02d}'
-                base = next((b for n, b in enumerate(bases, 1) if b.get('id') not in used and
-                             any((h := GROUP.search(value)) and h[1].strip() == label
-                                 for value in (b.get('storyboardText', ''), format_shot(b, n)))), {})
                 # Retain ownership metadata, but never inherit old camera content
                 # or timing when the replacement text could not be parsed.
                 shot = {k: deepcopy(v) for k, v in base.items()
@@ -227,7 +249,7 @@ def review(text, bases=()):
     return report
 
 
-def _parse(text, bases, *, strict):
+def _parse(text, bases, *, strict, matched_bases=None):
     clean = text.strip().replace('\r\n', '\n').replace('\r', '\n')
     clean = re.sub(r'^```(?:text|markdown)?\s*\n|\n```$', '', clean)
     headings = list(GROUP.finditer(clean))
@@ -236,26 +258,15 @@ def _parse(text, bases, *, strict):
     preamble = clean[:headings[0].start()].strip()
     if next(cameras_in(preamble), None) or VOICE.search(preamble):
         raise ValueError('开头的画面或配音缺少分组标题，请补充分组标题后重新核对。正文已保留。')
-    by_label = {}
-    for number, base in enumerate(bases, 1):
-        labels = {m[1].strip() for value in (base.get('storyboardText', ''), format_shot(base, number))
-                  if (m := GROUP.search(value))}
-        for label in labels:
-            by_label.setdefault(label, []).append(base)
-    reserved = {s.get('id') for h in headings for s in by_label.get(h[1].strip(), [])}
+    if matched_bases is None:
+        matched_bases = match_groups([h[1].strip() for h in headings], bases)
     rows, used, groups, issues = [], set(), [], []
     for i, heading in enumerate(headings):
         end = headings[i+1].start() if i+1 < len(headings) else len(clean)
         start = 0 if i == 0 else heading.start()
         raw = re.sub(r'\n\s*(?:@|-+)\s*$', '', clean[start:end]).strip()
         label, duration = heading[1].strip(), float(heading[2])
-        ordinal = re.match(r'(?:分镜|第[^\s-]+集-)\s*(\d+)', label)
-        index = int(ordinal[1])-1 if ordinal else i
-        matches = by_label.get(label, [])
-        fallback = bases[index] if 0 <= index < len(bases) else {}
-        if fallback.get('id') in reserved | used:
-            fallback = {}
-        base = next((s for s in matches if s.get('id') not in used), {} if matches else fallback)
+        base = matched_bases[i]
         shot = deepcopy(base)
         shot['id'] = shot.get('id') or uuid4().hex
         if shot['id'] in used:
