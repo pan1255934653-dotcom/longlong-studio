@@ -143,6 +143,67 @@ def inspect(text, bases=()):
     return _parse(text, bases, strict=False)
 
 
+def review(text, bases=()):
+    """Keep manually imported prose editable even when its syntax is incomplete."""
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError('请至少保留一个分镜。')
+    try:
+        report = inspect(text, bases)
+    except ValueError:
+        clean = text.strip().replace('\r\n', '\n').replace('\r', '\n')
+        headings = list(GROUP.finditer(clean))
+        blocks = [clean[0 if i == 0 else h.start():headings[i+1].start() if i+1 < len(headings) else len(clean)]
+                  for i, h in enumerate(headings)] if headings else re.split(r'(?m)^\s*@\s*$', clean)
+        report = dict(shots=[], issues=[])
+        used = set()
+        for i, block in enumerate(filter(str.strip, blocks)):
+            raw = re.sub(r'\n\s*(?:@|-+)\s*$', '', block).strip()
+            available = [b for b in bases if b.get('id') not in used]
+            try:
+                part = inspect(raw, available)
+                shot = part['shots'][0]
+                report['issues'].extend(part['issues'])
+            except ValueError as error:
+                heading = GROUP.search(raw)
+                label = heading[1].strip() if heading else f'分镜{i+1:02d}'
+                base = next((b for n, b in enumerate(bases, 1) if b.get('id') not in used and
+                             any((h := GROUP.search(value)) and h[1].strip() == label
+                                 for value in (b.get('storyboardText', ''), format_shot(b, n)))), {})
+                # Retain ownership metadata, but never inherit old camera content
+                # or timing when the replacement text could not be parsed.
+                shot = {k: deepcopy(v) for k, v in base.items()
+                        if k not in {*CONTENT_FIELDS, 'internalShots', 'generationDuration', 'storyboardContent',
+                                     'dialogueExplicitlySilent', 'keyActions', 'actionCount'}}
+                duration = float(heading[2]) if heading else 6
+                if not 0 < duration <= 3600:
+                    duration = 6
+                shot.update(id=shot.get('id') or uuid4().hex, title=label, duration=duration,
+                            action=raw, source=raw, dialogue='', opening='', ending='',
+                            framing='', sound='', storyboardText=raw)
+                shot.update(voice_content(raw))
+                if not shot['dialogue']:
+                    shot['dialogue'] = field_block(raw, '台词') or field_block(raw, '对白')
+                if not shot['dialogue']:
+                    # A common pasted script uses speaker + quoted dialogue.
+                    # Keep those explicit lines available to voice/prompt tools
+                    # even when camera timing syntax is missing.
+                    excluded = {*GROUP_FIELDS, '画面', '动作', '音效', '情绪', '起始', '落点'}
+                    turns = re.finditer(r'(?m)^([^\n：:【】]{1,40})[：:]\s*[“「『"]([^\n]+?)[”」』"]\s*$', raw)
+                    shot['dialogue'] = '\n'.join(m[1].strip() + '：' + m[2] for m in turns if m[1].strip() not in excluded)
+                for name, key in GROUP_FIELDS.items():
+                    shot[key] = field_block(raw, name)
+                message = str(error) + f' 已保留整段正文，暂按{duration:g}秒导入，可在工作台继续编辑。'
+                report['issues'].append(dict(code='unparsed_prose', message=message))
+            if shot['id'] in used:
+                shot['id'] = uuid4().hex
+            used.add(shot['id'])
+            report['shots'].append(shot)
+    # Timing diagnostics stay visible; the editor still shows the authored text.
+    for shot in report['shots']:
+        shot['storyboardContent'] = content(shot)
+    return report
+
+
 def _parse(text, bases, *, strict):
     clean = text.strip().replace('\r\n', '\n').replace('\r', '\n')
     clean = re.sub(r'^```(?:text|markdown)?\s*\n|\n```$', '', clean)
