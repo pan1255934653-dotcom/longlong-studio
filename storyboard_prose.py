@@ -173,7 +173,8 @@ def review(text, bases=()):
                 # or timing when the replacement text could not be parsed.
                 shot = {k: deepcopy(v) for k, v in base.items()
                         if k not in {*CONTENT_FIELDS, 'internalShots', 'generationDuration', 'storyboardContent',
-                                     'dialogueExplicitlySilent', 'keyActions', 'actionCount'}}
+                                     'dialogueExplicitlySilent', 'keyActions', 'actionCount',
+                                     'shotType', 'insertFor', 'insertAt'}}
                 duration = float(heading[2]) if heading else 6
                 if not 0 < duration <= 3600:
                     duration = 6
@@ -193,11 +194,33 @@ def review(text, bases=()):
                 for name, key in GROUP_FIELDS.items():
                     shot[key] = field_block(raw, name)
                 message = str(error) + f' 已保留整段正文，暂按{duration:g}秒导入，可在工作台继续编辑。'
+                if base.get('shotType') == 'insert':
+                    message += ' 原插入关系已移除，按普通镜头保存。'
                 report['issues'].append(dict(code='unparsed_prose', message=message))
             if shot['id'] in used:
                 shot['id'] = uuid4().hex
             used.add(shot['id'])
             report['shots'].append(shot)
+    if not report['shots']:
+        raise ValueError('请至少保留一个分镜。')
+    # Validate against all surviving mains, even when prose puts an insert first.
+    # Keep valid overlays and turn only unusable ones into sequential shots.
+    import storyboard as SB
+    timeline = [shot for shot in report['shots'] if shot.get('shotType', 'main') == 'main']
+    for shot in report['shots']:
+        if shot.get('shotType') != 'insert':
+            continue
+        try:
+            SB.new_shot(shot)  # Check numeric offsets before comparing intervals.
+            SB.validate_generated_timeline([*timeline, shot])
+        except ValueError as error:
+            shot['shotType'] = 'main'
+            shot.pop('insertFor', None)
+            shot.pop('insertAt', None)
+            report['issues'].append(dict(code='invalid_insert', message=
+                f'「{shot["title"]}」{error} 已改为普通镜头，可在工作台继续编辑。'))
+        else:
+            timeline.append(shot)
     # Timing diagnostics stay visible; the editor still shows the authored text.
     for shot in report['shots']:
         shot['storyboardContent'] = content(shot)
