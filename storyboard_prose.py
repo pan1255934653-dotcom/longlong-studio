@@ -7,6 +7,8 @@ import segments
 
 
 GROUP = re.compile(r'(?m)^【([^\n【】]+?)[｜|]\s*(\d+(?:\.\d+)?)\s*秒】[ \t]*$')
+# Recover identity from a title whose duration is missing or non-numeric.
+GROUP_LABEL = re.compile(r'(?m)^【([^\n【】｜|：:]+?)(?:[｜|][^\n【】]*)?】[ \t]*$')
 CAMERA = re.compile(r'(?m)^【([^\n【】]*?)[，,·\s]*约?\s*(\d+(?:\.\d+)?)\s*秒[：:]([\s\S]*?)】[ \t]*(?=\n|$)')
 # A missing newline can attach a complete camera block to a metadata row.
 # Match its original span; do not rewrite the source to make the regex fit.
@@ -175,22 +177,27 @@ def review(text, bases=()):
         report = inspect(text, bases)
     except ValueError:
         clean = text.strip().replace('\r\n', '\n').replace('\r', '\n')
-        headings = list(GROUP.finditer(clean))
-        blocks = [clean[0 if i == 0 else h.start():headings[i+1].start() if i+1 < len(headings) else len(clean)]
-                  for i, h in enumerate(headings)] if headings else re.split(r'(?m)^\s*@\s*$', clean)
-        matched_bases = match_groups([h[1].strip() for h in headings], bases)
+        blocks = []
+        # Explicit separators survive damaged titles. Within each section retain
+        # support for older documents that separate valid groups by title alone.
+        for section in filter(str.strip, re.split(r'(?m)^\s*@\s*$', clean)):
+            headings = list(GROUP.finditer(section))
+            blocks.extend([section[0 if i == 0 else h.start():headings[i+1].start() if i+1 < len(headings) else len(section)]
+                           for i, h in enumerate(headings)] if headings else [section])
+        labels = [h[1].strip() if (h := GROUP.search(block) or GROUP_LABEL.search(block)) else '' for block in blocks]
+        matched_bases = match_groups(labels, bases)
         report = dict(shots=[], issues=[])
         used = set()
         for i, block in enumerate(filter(str.strip, blocks)):
             raw = re.sub(r'\n\s*(?:@|-+)\s*$', '', block).strip()
-            base = matched_bases[i] if headings else {}
+            base = matched_bases[i] if labels[i] else {}
             try:
                 part = _parse(raw, bases, strict=False, matched_bases=[base])
                 shot = part['shots'][0]
                 report['issues'].extend(part['issues'])
             except ValueError as error:
                 heading = GROUP.search(raw)
-                label = heading[1].strip() if heading else f'分镜{i+1:02d}'
+                label = labels[i] or f'分镜{i+1:02d}'
                 # Retain ownership metadata, but never inherit old camera content
                 # or timing when the replacement text could not be parsed.
                 shot = {k: deepcopy(v) for k, v in base.items()
@@ -265,6 +272,8 @@ def _parse(text, bases, *, strict, matched_bases=None):
         end = headings[i+1].start() if i+1 < len(headings) else len(clean)
         start = 0 if i == 0 else heading.start()
         raw = re.sub(r'\n\s*(?:@|-+)\s*$', '', clean[start:end]).strip()
+        if re.search(r'(?m)^\s*@\s*$', raw):
+            raise ValueError('分隔符后的分组标题格式有误，请核对标题和秒数。正文已保留。')
         label, duration = heading[1].strip(), float(heading[2])
         base = matched_bases[i]
         shot = deepcopy(base)

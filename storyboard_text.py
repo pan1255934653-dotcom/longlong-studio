@@ -52,7 +52,7 @@ def parse_review_text(text, parts):
     if not isinstance(text, str) or not text.strip():
         raise ValueError('请至少保留一个分镜。')
     import storyboard_prose as SP
-    if SP.GROUP.search(text):
+    if SP.GROUP.search(text) or (not HEADING.search(text) and SP.GROUP_LABEL.search(text)):
         base = [s for part in parts for s in part['shots']]
         owners = {s['id']: i for i, part in enumerate(parts) for s in part['shots']}
         result, previous = [], 0
