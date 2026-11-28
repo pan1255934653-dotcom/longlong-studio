@@ -1,9 +1,9 @@
 """Readable screenplay documents, parsed locally without rewriting their prose."""
+import segment_content
 from copy import deepcopy
 import re
 from uuid import uuid4
 
-import segments
 
 
 GROUP = re.compile(r'(?m)^【([^\n【】]+?)[｜|]\s*(\d+(?:\.\d+)?)\s*秒】[ \t]*$')
@@ -306,7 +306,7 @@ def _parse(text, bases, *, strict, matched_bases=None):
             for name, key in GROUP_FIELDS.items():
                 inherited = shot[key] if shot[key] or shot[key] != base.get(key, '') else old.get(key, '')
                 view[key] = field_block(prose, name) or inherited
-            segments.number(view['duration'], '画面时长')
+            segment_content.number(view['duration'], '画面时长')
             view.update(voice_content(prose))
             view['proseNotes'] = free_notes(GLOBAL_NOTES.sub('', prose))
             view['emotion'] = field_block(prose, '情绪')
@@ -319,7 +319,7 @@ def _parse(text, bases, *, strict, matched_bases=None):
             view['storyboardContent'] = content(view)
             views.append(view)
         shot['internalShots'] = views
-        shot.update(segments.aggregate(views))
+        shot.update(segment_content.aggregate(views))
         if shot.get('generationDuration',shot['duration']) < shot['duration']:
             shot.pop('generationDuration')
         mismatch = abs(shot['duration'] - duration) > 1e-6

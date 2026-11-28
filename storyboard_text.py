@@ -1,4 +1,5 @@
 """Plain-text editing of generated drafts, retaining source metadata locally."""
+import segment_content
 from copy import deepcopy
 import re
 from storyboard_rows import header_field, storyboard_shot
@@ -107,7 +108,7 @@ def parse_review_text(text, parts):
                     view_ids.add(view['id'])
                     views.append(view)
                 row['internalShots'] = views
-                row.update(segments.aggregate(views))
+                row.update(segment_content.aggregate(views))
             rows.append(row)
         offset, targets = 0, []
         for row in rows:
@@ -126,7 +127,7 @@ def parse_review_text(text, parts):
                     view['id'] = uuid4().hex
                 ids.add(view['id'])
             merged['internalShots'] = views
-            merged.update(segments.aggregate(views))
+            merged.update(segment_content.aggregate(views))
             if any('keyActions' in row for row in rows):
                 merged['keyActions'] = [action for row in rows for action in row.get('keyActions', [])]
             if any('cutReason' in row for row in rows):

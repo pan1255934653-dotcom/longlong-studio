@@ -4,22 +4,14 @@ The historical shots collection continues to own jobs, candidates and edits.
 internalShots are sequential camera plans, never additional generation targets.
 Legacy shots are projected as one camera plan without rewriting stored records.
 """
+import segment_content
 import script_dialogue
 from copy import deepcopy
 import math
 import re
 from uuid import uuid4
 
-TEXT_FIELDS = ('title', 'source', 'action', 'dialogue', 'opening', 'ending', 'framing',
-               'sound', 'scene', 'timeLayer', 'transition', 'function', 'performance', 'emotion',
-               'cast', 'propsText', 'staging', 'visualStyle', 'proseNotes')
 CONTEXT_FIELDS = ('scene', 'cast', 'propsText', 'staging', 'visualStyle', 'proseNotes')
-
-
-def number(value, label, minimum=0):
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not minimum < value <= 3600:
-        raise ValueError(label + '需要0到3600之间的有限秒数。')
-    return value
 
 
 def views(shot):
@@ -34,38 +26,11 @@ def views(shot):
             if any(notes):
                 row['proseNotes'] = '\n'.join(dict.fromkeys(line for note in notes for line in note.splitlines() if line.strip()))
         return rows
-    row = {k: deepcopy(shot.get(k, '')) for k in TEXT_FIELDS}
+    row = {k: deepcopy(shot.get(k, '')) for k in segment_content.TEXT_FIELDS}
     row.update(id='view-' + shot['id'], duration=shot['duration'], sourceShotId=shot['id'])
     for key in ('scriptLink', 'audioMediaId', 'audioOffset', 'speechDuration'):
         if key in shot: row[key] = deepcopy(shot[key])
     return [row]
-
-
-def aggregate(rows):
-    return dict(duration=round(sum(x['duration'] for x in rows), 6),
-                **{key: '\n'.join(x.get(key, '') for x in rows if x.get(key, '')) for key in ('source', 'action', 'dialogue', 'sound')},
-                opening=rows[0].get('opening', ''), ending=rows[-1].get('ending', ''),
-                framing=' / '.join(dict.fromkeys(x.get('framing', '') for x in rows if x.get('framing'))))
-
-
-def validate(shot):
-    if 'internalShots' not in shot: return
-    rows = shot['internalShots']
-    if not isinstance(rows, list) or not rows: raise ValueError('生成段需要至少一个段内画面。')
-    ids = set()
-    for row in rows:
-        if not isinstance(row, dict) or not isinstance(row.get('id'), str) or not row['id'] or row['id'] in ids:
-            raise ValueError('段内画面编号缺失或重复。')
-        ids.add(row['id'])
-        number(row.get('duration'), '段内画面时长')
-        if any(not isinstance(row.get(k, ''), str) for k in TEXT_FIELDS): raise ValueError('段内画面内容需要文字。')
-        if any(k in row for k in ('candidates', 'selectedId', 'internalShots')):
-            raise ValueError('候选属于生成段；段内画面不能嵌套生成任务或候选。')
-        if 'speechDuration' in row: number(row['speechDuration'], '实测发声时长')
-    summary = aggregate(rows)
-    if abs(summary['duration'] - shot['duration']) > 1e-6: raise ValueError('段内画面总时长必须等于生成段计划时长。')
-    for key in ('source', 'action', 'dialogue', 'opening', 'ending', 'framing', 'sound'):
-        if shot.get(key, '') != summary[key]: raise ValueError('生成段的' + key + '须与段内画面一致，请在段内编辑。')
 
 
 def timeline(shot):
@@ -107,7 +72,7 @@ def first_frame_description(project, shot):
 
 def speech_seconds(row):
     if row.get('speechDuration') is not None:
-        return number(row['speechDuration'], '实测发声时长'), 'measured'
+        return segment_content.number(row['speechDuration'], '实测发声时长'), 'measured'
 
     # A density estimate only: speaker names and screen captions are not speech.
     text = ''.join(re.sub(r'^\s*[^：:]+[：:]\s*', '', x) for x in script_dialogue.dialogue_lines(row.get('dialogue', '')))
@@ -137,7 +102,7 @@ def generation_duration(duration, schema):
     if not schema: return duration
     choices = schema.get('enum')
     if choices:
-        allowed = sorted(number(x, '模型时长') for x in choices)
+        allowed = sorted(segment_content.number(x, '模型时长') for x in choices)
         value = next((x for x in allowed if x >= duration), None)
     else:
         value = max(duration, schema.get('min', duration))
@@ -156,7 +121,7 @@ def compose(sources, rows=None):
         if row['id'] in seen: row['id'] = uuid4().hex
         seen.add(row['id'])
     common = {k: rows[0][k] for k in CONTEXT_FIELDS if rows[0].get(k) and all(r.get(k) == rows[0][k] for r in rows)}
-    result = SB.new_shot(dict(title=' / '.join(dict.fromkeys(r.get('title') or '画面' for r in rows)), **aggregate(rows), **common, internalShots=rows))
+    result = SB.new_shot(dict(title=' / '.join(dict.fromkeys(r.get('title') or '画面' for r in rows)), **segment_content.aggregate(rows), **common, internalShots=rows))
     if any(s.get('storyboardText') for s in sources):
         import storyboard_prose as SP
         result['storyboardText'] = SP.format_shot(result)
@@ -203,7 +168,7 @@ def plan(shots, options, schema=None):
         groups = [(chosen, [r for s in chosen for r in views(s)])]
     elif mode == 'group':
         capacity = options.get('capacity') or (max(schema['enum']) if schema and schema.get('enum') else (schema or {}).get('max'))
-        number(capacity, '本次段容量')
+        segment_content.number(capacity, '本次段容量')
         if schema: generation_duration(capacity, schema)
         group_rows = []; sources = []; duration = 0; previous = None
         for s in chosen:
