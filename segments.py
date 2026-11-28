@@ -4,6 +4,7 @@ The historical shots collection continues to own jobs, candidates and edits.
 internalShots are sequential camera plans, never additional generation targets.
 Legacy shots are projected as one camera plan without rewriting stored records.
 """
+import script_dialogue
 from copy import deepcopy
 import math
 import re
@@ -107,9 +108,9 @@ def first_frame_description(project, shot):
 def speech_seconds(row):
     if row.get('speechDuration') is not None:
         return number(row['speechDuration'], '实测发声时长'), 'measured'
-    import storyboard as SB
+
     # A density estimate only: speaker names and screen captions are not speech.
-    text = ''.join(re.sub(r'^\s*[^：:]+[：:]\s*', '', x) for x in SB.dialogue_lines(row.get('dialogue', '')))
+    text = ''.join(re.sub(r'^\s*[^：:]+[：:]\s*', '', x) for x in script_dialogue.dialogue_lines(row.get('dialogue', '')))
     units = len(re.findall(r'[\u4e00-\u9fff]|[A-Za-z0-9]+', text))
     pauses = len(re.findall(r'[，。！？；…,.!?;]', text))
     return round(units / 4 + pauses * .12, 2), 'estimated'
