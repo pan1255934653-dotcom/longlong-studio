@@ -5,7 +5,7 @@ import re
 HEADING = re.compile(
     r'^\s*(?:#{1,6}\s*)?(?P<title>(?P<number>'
     r'第\s*[\d一二三四五六七八九十百千零〇两]+\s*(?P<unit>[集章节回])|'
-    r'(?P<english>Episode|EP|Chapter)\s*\d+)[^\n]*)$',
+    r'(?:(?P<episode>Episode|EP)|Chapter)\s*\d+)[^\n]*)$',
     re.I,
 )
 
@@ -42,7 +42,7 @@ def episode_structure(text):
         seen[number] = seen.get(number, 0) + 1
         episodes.append(dict(name=heading['title'].strip(), script=body, key=str(len(episodes)),
                              sourceKey=f'{number}:{seen[number]}'))
-        if heading['unit'] == '集' or (heading['english'] or '').lower() in ('ep', 'episode'):
+        if heading['unit'] == '集' or heading['episode'] is not None:
             kind = 'episodes'
         elif kind == 'single':
             kind = 'chapters'
