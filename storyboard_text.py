@@ -1,6 +1,7 @@
 """Plain-text editing of generated drafts, retaining source metadata locally."""
 from copy import deepcopy
 import re
+from storyboard_rows import header_field, storyboard_shot
 from uuid import uuid4
 
 import segments
@@ -15,7 +16,6 @@ EDITABLE = {'title', 'duration', 'generationDuration', 'scene', 'timeLayer', 'ac
 
 
 def read_row(lines, base, title=None, has_views=False):
-    from imports import header_field, storyboard_shot
     row = {k: deepcopy(v) for k, v in base.items() if k not in EDITABLE | {'internalShots'}}
     values, current, prose = {}, None, []
     for line in lines:
