@@ -261,7 +261,7 @@ def _parse(text, bases, *, strict, matched_bases=None):
     clean = re.sub(r'^```(?:text|markdown)?\s*\n|\n```$', '', clean)
     headings = list(GROUP.finditer(clean))
     if not headings:
-        raise ValueError('分镜正文需要“【第1集-01｜15秒】”这样的分组标题。正文已保留。')
+        raise ValueError('分镜正文需要“【第1集-01｜N秒】”这样的分组标题，N 填写该组秒数。正文已保留。')
     preamble = clean[:headings[0].start()].strip()
     if next(cameras_in(preamble), None) or VOICE.search(preamble):
         raise ValueError('开头的画面或配音缺少分组标题，请补充分组标题后重新核对。正文已保留。')
