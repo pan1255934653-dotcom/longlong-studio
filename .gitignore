@@ -1,0 +1,17 @@
+*
+!/.gitignore
+!/README.md
+!/longlong.py
+!/script_dialogue.py
+!/script_sections.py
+!/segment_content.py
+!/segments.py
+!/storyboard.py
+!/storyboard_prose.py
+!/storyboard_rows.py
+!/storyboard_text.py
+!/test_core.py
+!/examples/
+!/examples/prose.txt
+!/examples/script.txt
+!/examples/shots.csv
