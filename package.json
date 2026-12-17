@@ -1,0 +1,24 @@
+{
+  "name": "longlong-ai",
+  "version": "0.2.0",
+  "private": true,
+  "description": "龙龙AI本地制作工作台",
+  "scripts": {
+    "build": "esbuild app/prompt-editor/index.js --bundle --minify --outfile=app/prompt-editor.bundle.js"
+  },
+  "dependencies": {
+    "@floating-ui/dom": "1.7.4",
+    "@tiptap/core": "3.32.0",
+    "@tiptap/extension-document": "3.32.0",
+    "@tiptap/extension-hard-break": "3.32.0",
+    "@tiptap/extension-mention": "3.32.0",
+    "@tiptap/extension-paragraph": "3.32.0",
+    "@tiptap/extension-text": "3.32.0",
+    "@tiptap/extensions": "3.32.0",
+    "@tiptap/pm": "3.32.0",
+    "@tiptap/suggestion": "3.32.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}

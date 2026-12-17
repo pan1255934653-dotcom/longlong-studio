@@ -1,0 +1,132 @@
+{
+  "id": "qingyu-0.3.74",
+  "version": "1.0",
+  "name": "通用制作",
+  "modules": [
+    {
+      "index": 0,
+      "id": "novel",
+      "file": "novel.md",
+      "name": "将文本改为按场景排列",
+      "sha256": "c603f76a54dd1395398195defe7042617a25b7a8a30d38930e3e561b6f20cc07"
+    },
+    {
+      "index": 1,
+      "id": "h3",
+      "file": "h3.md",
+      "name": "描述主体运动、构图和",
+      "sha256": "d6bb8038e571fe8d35366f28bef7def1ccb65dc8a7680471309115abae774b46"
+    },
+    {
+      "index": 2,
+      "id": "characters",
+      "file": "characters.md",
+      "name": "提取角色姓名、外观和",
+      "sha256": "da81eb9f066f691156ad91cb2ffb6d9d108735482de8702015933f2b1ebee89f"
+    },
+    {
+      "index": 3,
+      "id": "scenes",
+      "file": "scenes.md",
+      "name": "列出场景、时段和空间",
+      "sha256": "fb2145ad0c9edafb29282d743a210223c45d4cdb060887c0389572a6a8a1698d"
+    },
+    {
+      "index": 4,
+      "id": "props",
+      "file": "props.md",
+      "name": "列出关键道具及状态变",
+      "sha256": "fb7fea4e136f48bb5448e73ec49cc849d738a0e01234b0b72b9dee09ea8992b6"
+    },
+    {
+      "index": 5,
+      "id": "memory",
+      "file": "memory.md",
+      "name": "整理时间线与连续性约",
+      "sha256": "a771ef9241fc4c05ebd1456c1bd2f52ceb298079abd8706d032d8c835f24a3ed"
+    },
+    {
+      "index": 6,
+      "id": "custom-novel",
+      "file": "custom-novel.md",
+      "name": "将文本改为按场景排列",
+      "sha256": "c603f76a54dd1395398195defe7042617a25b7a8a30d38930e3e561b6f20cc07"
+    },
+    {
+      "index": 7,
+      "id": "custom-h3",
+      "file": "custom-h3.md",
+      "name": "描述主体运动、构图和",
+      "sha256": "d6bb8038e571fe8d35366f28bef7def1ccb65dc8a7680471309115abae774b46"
+    },
+    {
+      "index": 8,
+      "id": "blocking",
+      "file": "blocking.md",
+      "name": "描述首帧布局、角色位",
+      "sha256": "6c899695cd3e384ec3e67ac11286a878702b807afe30f9d1daccea9c701e9de4"
+    },
+    {
+      "index": 9,
+      "id": "video",
+      "file": "video.md",
+      "name": "按时间顺序描述画面及",
+      "sha256": "cd5c0519d215cde69809a5dab04c97ce0df131dc678391b9c2ddf7c58d4728e5"
+    },
+    {
+      "index": 10,
+      "id": "voices",
+      "file": "voices.md",
+      "name": "提取说话角色和声音特",
+      "sha256": "54d254c8498d8011f86303d3325b548300262d9a67363dfb3100bc1744a425e8"
+    },
+    {
+      "index": 11,
+      "id": "asset-reference-sheet",
+      "file": "asset-reference-sheet.md",
+      "name": "在白色背景上展示主体",
+      "sha256": "4256f022026740a0cb517af2050867c4f883697e12b02edb3a42599da7eb36a2"
+    },
+    {
+      "index": 12,
+      "id": "asset-image-original",
+      "file": "asset-image-original.md",
+      "name": "只描述指定资产的外观",
+      "sha256": "b75ccd6ca87394444314479cbe9ff426b5e7d53c7fc523ae4714d0c0cb23a5ac"
+    }
+  ],
+  "groups": [
+    {
+      "name": "通用",
+      "indexes": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ]
+    }
+  ],
+  "operationBlocks": {
+    "novel": 6,
+    "split": 0,
+    "assets": [
+      2,
+      3,
+      4,
+      10
+    ],
+    "memory": 5,
+    "blocking": 8,
+    "prompt": 1,
+    "asset_prompt": 12
+  }
+}

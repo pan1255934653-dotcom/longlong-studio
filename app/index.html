@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#181a1c">
+  <title>龙龙AI · 制作工作台</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/prompt-editor.css">
+  <link rel="stylesheet" href="/workbench.css">
+  <link rel="stylesheet" href="/select-menu.css">
+  <link rel="stylesheet" href="/production-flow.css">
+  <link rel="stylesheet" href="/asset-library.css">
+  <link rel="stylesheet" href="/system-updates.css">
+  <script src="/prompt-model.js" defer></script>
+  <script src="/app.js" defer></script>
+  <script src="/workspace-api.js" defer></script>
+  <script src="/job-status.js" defer></script>
+  <script src="/features.js" defer></script>
+  <script src="/template-library.js" defer></script>
+  <script src="/auth.js" defer></script>
+  <script src="/video-ratio.js" defer></script>
+  <script src="/local-drafts.js" defer></script>
+  <script src="/extensions.js" defer></script>
+  <script src="/plugins.js" defer></script>
+  <script src="/builtins.js" defer></script>
+  <script src="/runninghub.js" defer></script>
+  <script src="/episodes.js" defer></script>
+  <script src="/workbench.js" defer></script>
+  <script src="/segments.js" defer></script>
+  <script src="/projects.js" defer></script>
+  <script src="/production-flow.js" defer></script>
+  <!-- OPTIONAL_EDITOR -->
+  <script src="/select-menu.js" defer></script>
+  <script src="/dismiss.js" defer></script>
+  <script src="/dialog-guard.js" defer></script>
+  <script src="/confirm-dialog.js" defer></script>
+  <script src="/asset-scope.js" defer></script>
+  <script src="/asset-workspace.js" defer></script>
+  <script src="/asset-library.js" defer></script>
+  <script src="/feedback.js" defer></script>
+
+  <link rel="stylesheet" href="/free-generation.css">
+  <script src="/free-generation-view.js" defer></script>
+  <script src="/free-generation.js" defer></script>
+  <link rel="stylesheet" href="/motion.css">
+  <script src="/motion.js" defer></script>
+</head>
+<body>
+  <button type="button" class="skip-link" data-action="skip-to-content">跳到正文</button>
+  <div id="app"><div class="loading">龙龙AI <span>正在打开制作空间…</span></div></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  <div id="download-notices" aria-label="等待浏览器接收的文件"></div>
+  <input id="file-picker" type="file" hidden>
+</body>
+</html>

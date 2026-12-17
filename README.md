@@ -1,36 +1,48 @@
-# 龙龙AI · Longlong AI Core
+# 龙龙AI · Longlong AI Studio
 
-把中文分镜表编排为受时长限制的生成片段。支持中英文剧本章节、带秒数的分镜文本和 CSV。全程本地运行，无需 API 密钥。Python 3.10+，仅使用标准库。
+面向短片与漫剧制作的本机工作台。把剧本、角色与场景、镜头候选和剪辑交接文件放在同一项目里。首次启动为空白工作区。
 
-Local screenplay and storyboard tools for video production. Parse chapters, read camera directions, and group adjacent shots within a time budget. This edition contains no model clients or hosted services.
+A local-first production workspace for short films and animation. Organize scripts, assets, shots and edit handoffs. This public edition starts with an empty local database.
 
-## 快速试用
+## 在本机运行
 
-在项目根目录运行以下命令。
+建议使用 Python 3.12。安装 FFmpeg，确保终端可以运行 `ffmpeg` 和 `ffprobe`。在项目根目录运行以下命令。
 
 ```sh
-python3 longlong.py plan examples/shots.csv --seconds 5
-python3 longlong.py chapters examples/script.txt
-python3 longlong.py prose examples/prose.txt
-python3 -m unittest
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r service/requirements.txt
+python service/server.py
 ```
 
-示例把 3 秒、2 秒和 4 秒的三个镜头编成两段。第一段在桌面拍摄，第二段切到窗边。输出 JSON 中，`segmentCount` 为 2，`plannedDuration` 为 9，`durationDelta` 为 0。
+打开 [本机工作台](http://127.0.0.1:8768)。停止时在终端按 Ctrl+C。端口占用时可加 `--port 8769`。工作台只监听本机，不支持多人共享，不要通过代理或隧道对公网开放。
 
-| 输入 | 规则 |
-| --- | --- |
-| CSV | 使用 UTF-8，包含画面和时长列。时长以秒为单位，可增加镜头、场景、台词等列。 |
-| 剧本文本 | 使用独立行标记章节，如「第一集」「第二章」或「EP 1」。 |
-| 分镜文本 | 先写「【标题｜5秒】」，再逐行写「【近景，约5秒：动作】」。 |
+1. 新建项目，粘贴剧本或导入分镜。可从 [示例表格](cli/examples/shots.csv) 开始。
+2. 整理人物、场景、道具和镜头关联。可导入自有素材。
+3. 在片段中选用候选，检查时长、声音和顺序。
+4. 导出交接包，核对素材清单、字幕和时间线。
 
-编排会保留镜头顺序，遇到明确的场景变化时分段。单个镜头超过上限时会提示修改，避免截断动作。程序不会生成视频或调用外部模型。
+如需富文本提示词编辑器，请使用 Node.js 22+，运行 `npm install` 和 `npm run build`，再启动服务。未构建时使用普通文本框。工作台保留第三方模型适配代码。外部生成需要自行配置服务，可能传输所选内容并产生费用。请先用非敏感样例验证。仅安装和运行你信任的插件。
 
-## 数据与提交
+## 离线命令行与测试
 
-输出可能保留原文、备注和额外列。请在本地处理未公开剧本，把输入和输出放到仓库外。提交问题时只使用虚构的最小示例。
+```sh
+python3 service/longlong.py plan cli/examples/shots.csv --seconds 5
+python3 service/longlong.py chapters cli/examples/script.txt
+python3 service/longlong.py prose cli/examples/prose.txt
+python3 -m unittest discover -s service
+```
 
-## 版本来源
+[命令行说明](cli/README.md) 包含输入格式和预期结果。核心命令只依赖 Python 标准库。
 
-这是从龙龙AI工作台提取的独立模块。早期记录仅保留相关源码变更及原作者日期，提交说明与署名经过整理，提交哈希已变化。部分历史版本依赖工作台中的其他模块。请使用 main 最新版本独立运行。示例、命令行入口和独立测试在提取时加入。
+## 数据边界
 
-The history is a filtered reconstruction of upstream code changes. Author dates are preserved. Committer dates reflect the extraction. Earlier revisions may depend on omitted components. Use the latest main revision for standalone operation.
+- 本地数据库、连接凭据、媒体、导出和备份可能包含敏感信息。请保护整个 `data/` 目录及导出的文件。不要上传工作目录、调试日志或原始项目来报告问题。
+- 公开版使用重新编写的通用提示词。没有随附既有项目、素材、账号、私有工作流、远程更新或部署环境。未启用本机账号自动发现。部分供应商与剪辑软件集成需要额外依赖和验证。
+- 不要在已有工作目录中覆盖安装。请使用新目录，避免混用其他版本的数据。
+
+## 代码来源
+
+早期历史从工作台中筛选剧本与分镜相关变更，保留原作者日期，重写提交说明和身份信息。提交哈希及提交者日期随提取而变化。其他工作台代码作为脱敏快照引入。早期提交可能依赖未随历史迁移的模块，请从 main 最新版开始运行。
+
+The first commits reconstruct selected upstream changes. They preserve author dates, with sanitized metadata. The remaining application was imported as a reviewed snapshot. Use the latest main revision.

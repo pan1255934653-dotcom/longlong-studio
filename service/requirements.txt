@@ -1,0 +1,11 @@
+-r ../requirements.txt
+Brotli==1.2.1
+opencv-python-headless==4.13.0.92
+requests==2.32.5
+psycopg[binary]==3.3.8
+python-docx==1.2.0
+openpyxl==3.1.5
+xlrd==2.0.2
+pypdf==6.21.1
+defusedxml==0.7.1
+Pillow>=12.3,<14

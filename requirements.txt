@@ -1,0 +1,2 @@
+pyJianYingDraft==0.3.1
+pypinyin==0.55.0

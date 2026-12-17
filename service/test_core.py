@@ -8,7 +8,7 @@ from storyboard_rows import storyboard_table
 
 
 def sample(name):
-    return (Path(__file__).parent / 'examples' / name).read_text(encoding='utf-8')
+    return (Path(__file__).parent.parent / 'cli' / 'examples' / name).read_text(encoding='utf-8')
 
 
 class CoreTests(unittest.TestCase):
